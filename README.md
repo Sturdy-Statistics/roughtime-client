@@ -136,11 +136,16 @@ A small curated set of known servers:
 
 ## Request Chaining
 
-Run the default sequence of five servers with
+Run the default chain with
 
 ```bash
 clj -M:run :chain
 ```
+
+The client shuffles the five default servers once and visits them twice
+in that order. For example, `A B C D E A B C D E` is one chain of ten
+requests. The sixth request depends on the fifth reply. A conflict can
+span both passes even when each pass looks consistent in isolation.
 
 The first request uses a random nonce. Each subsequent request uses
 SHA-512 over the previous verified response packet (including its header)
@@ -185,6 +190,11 @@ standard error. The library returns a map without printing anything.
 (select-keys result [:status :conflicts])
 ```
 
+For an explicit sequence, call `(chain/run-chained-request servers initial-nonce)`
+with a sequence of server maps. The client uses exactly that order and count.
+Pass `nil` to generate the first nonce or supply a byte array of the length
+required by the first server.
+
 `:chain` holds the accepted replies in order. Each conflict has zero-based
 `:earlier-index` and `:later-index` into that vector and a positive
 `:gap-micros`. The CLI numbers replies from one. On failure the result
@@ -197,7 +207,7 @@ from request construction through DNS, retries and decoding, before signature
 verification. This is a check when the call returns. A verified late reply
 is available as `:delayed-entry` and the chain stops without using it.
 
-Example output
+Example output showing the first five rows of a successful chain
 
 ```
 Running chain script; ignoring all other options.

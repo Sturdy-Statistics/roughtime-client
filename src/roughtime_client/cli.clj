@@ -102,7 +102,7 @@
 
     :chain
     {:coerce :boolean
-     :desc "chain requests to all servers in the ecosystem"}}})
+     :desc "query five servers twice in one shuffled order as a single chain"}}})
 
 (defn usage
   [spec]

@@ -4,6 +4,7 @@
             [roughtime-client.core :as core]
             [roughtime-client.request :as request]
             [roughtime-protocol.client-udp :as udp]
+            [roughtime-protocol.config :as config]
             [roughtime-protocol.server :as server]
             [roughtime-protocol.sign :as sign]
             [roughtime-protocol.util :as u])
@@ -37,6 +38,12 @@
             {:earlier-index 1 :later-index 2 :gap-micros 8}]
            (:conflicts (check-order [30 1] [20 1] [10 1]))))))
 
+(defn- link-nonce [entries i length fresh]
+  (let [packet (get-in entries [(dec i) :exchange :resp-bytes :bytes])
+        md (MessageDigest/getInstance "SHA-512")]
+    (.update md ^bytes packet)
+    (take length (.digest md ^bytes fresh))))
+
 (deftest reconstruct-signed-links
   (let [key (sign/gen-ed25519-kp)
         cert (server/mint-new-certificate-map (.getPrivate key))
@@ -45,7 +52,8 @@
                       [0x8000000c 0 0x80000008])
         initial (byte-array (range 32))
         draws (atom 0)]
-    (with-redefs [udp/send-udp (fn [_ packet _]
+    (with-redefs [shuffle (fn [_] (throw (AssertionError. "Explicit sequence was shuffled")))
+                  udp/send-udp (fn [_ packet _]
                                  {:bytes (server/respond {:request-bytes packet :cert-map cert})})
                   u/gen-nonce (fn [& {:keys [len] :or {len 32}}]
                                 (byte-array len (byte (swap! draws inc))))]
@@ -58,12 +66,9 @@
         ;; Recompute from the complete signed packet, including any header.
         ;; The next server determines the nonce length.
         (doseq [[i length] [[1 64] [2 32]]]
-          (let [packet (get-in entries [(dec i) :exchange :resp-bytes :bytes])
-                expected-rand (byte-array 32 (byte i))
-                md (MessageDigest/getInstance "SHA-512")]
-            (.update md ^bytes packet)
+          (let [expected-rand (byte-array 32 (byte i))]
             (is (= (vec expected-rand) (vec (:rand (entries i)))))
-            (is (= (take length (.digest md ^bytes expected-rand))
+            (is (= (link-nonce entries i length expected-rand)
                    (seq (get-in entries [i :exchange :request "NONC"]))))))))))
 
 (def endpoints
@@ -157,3 +162,37 @@
 
 (deftest empty-chain-cannot-report-success
   (is (= :failed (:status (chain/run-chained-request [] nil)))))
+
+(deftest default-chain-repeats-one-shuffle
+  (let [key (sign/gen-ed25519-kp)
+        pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
+        names ["int08h" "Cloudflare" "SturdyStatistics" "roughtime.se" "TXRyan"]
+        servers (zipmap names (map #(hash-map :name % :public-key pub
+                                               :version-no 0x8000000c :msg-size 1024) names))
+        shuffles (atom 0)
+        calls (atom [])
+        ;; Both passes are internally consistent. Only replies 5 and 6 conflict.
+        offsets [10 20 30 40 100 50 110 120 130 140]
+        now (atom 1700000000)]
+    (with-redefs [config/ecosystem servers
+                  shuffle (fn [xs] (swap! shuffles inc) (vec (reverse xs)))
+                  u/now-seconds (fn ^long [] @now)
+                  u/now-micros (fn ^long [] (* 1000000 @now))]
+      (let [cert (server/mint-new-certificate-map (.getPrivate key))
+            send (fn [server packet _]
+                   (reset! now (+ 1700000000 (offsets (count @calls))))
+                   (swap! calls conj (:name server))
+                   {:bytes (server/respond {:request-bytes packet :cert-map cert})})
+            {:keys [chain status conflicts]} (with-redefs [udp/send-udp send]
+                                               (chain/run-chained-request-default))]
+        (is (= 1 @shuffles))
+        (is (= (concat (reverse names) (reverse names)) @calls))
+        (is (= 10 (count chain)))
+        (is (= :inconsistent status))
+        (is (= [[4 5]] (mapv (juxt :earlier-index :later-index) conflicts)))
+        (when (= 10 (count chain))
+          (is (= 32 (count (get-in chain [0 :exchange :request "NONC"]))))
+          (let [fresh (:rand (chain 5))]
+            (is (= 32 (count fresh)))
+            (is (= (link-nonce chain 5 32 fresh)
+                   (seq (get-in chain [5 :exchange :request "NONC"]))))))))))
