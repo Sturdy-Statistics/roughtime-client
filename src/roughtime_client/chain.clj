@@ -1,26 +1,21 @@
 (ns roughtime-client.chain
   (:require
    [clojure.pprint            :as    p]
-   [roughtime-protocol.util   :refer [sha512-bytes]]
+   [roughtime-protocol.util   :as    u]
    [roughtime-protocol.config :refer [ecosystem]]
    [roughtime-protocol.compat :refer [required-nonce-length]]
    [roughtime-client.request  :as    rq]
    [taoensso.truss            :refer [have]]))
 
-;;; chain responses by hashing response to make nonces
-
-(defn- response->nonce
-  [^bytes response-bytes
-   next-server-map]
-  (let [ver   (have integer? (:version-no next-server-map))
-        len   (required-nonce-length ver)]
-    (sha512-bytes len response-bytes)))
-
-(defn- next-nonce
-  [exchange next-server-map]
-  (when exchange
-    (let [response-bytes (have bytes? (get-in exchange [:resp-bytes :bytes]))]
-      (response->nonce response-bytes next-server-map))))
+(defn- query [server previous initial-nonce]
+  (if previous
+    (let [packet (have bytes? (get-in previous [:exchange :resp-bytes :bytes]))
+          fresh (u/gen-nonce {:len 32})
+          length (required-nonce-length (:version-no server))
+          nonce (u/sha512-bytes length (u/concat-bytes [packet fresh]))]
+      (assoc (rq/run-single-request server :nonce nonce) :rand fresh))
+    ;; A nil initial nonce asks the protocol to generate a random one.
+    (rq/run-single-request server :nonce initial-nonce)))
 
 (defn- get-intervals
   "Inclusive bounds in Unix microseconds for every verified result."
@@ -34,10 +29,7 @@
 (defn- run-chained-requests
   [servers initial-nonce]
   (let [chain (reduce (fn [acc server]
-                        (let [prev          (last acc)
-                              exch          (when prev (:exchange prev))
-                              current-nonce (or (next-nonce exch server) initial-nonce)
-                              resp (rq/run-single-request server :nonce current-nonce)]
+                        (let [resp (query server (peek acc) initial-nonce)]
                           (if (:ok? resp)
                             (conj acc resp)
                             (reduced (conj acc (assoc resp :error "Chain broken"))))))

@@ -142,6 +142,13 @@ Run the default sequence of five servers with
 clj -M:run :chain
 ```
 
+The first request uses a random nonce. Each subsequent request uses
+SHA-512 over the previous verified response packet (including its header)
+followed by 32 fresh random bytes. The client takes the first 32 digest
+bytes for modern versions and all 64 for legacy versions that require
+longer nonces. Each subsequent entry retains its random bytes as `:rand`
+alongside the exchange so the link can be checked later.
+
 The interval for each verified reply is `:midp-micros` plus or minus
 `:radi-micros`. Both are in microseconds. Google uses Unix microseconds,
 drafts 00–07 encode the midpoint as a Modified Julian Date, and draft 08
