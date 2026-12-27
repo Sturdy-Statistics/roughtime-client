@@ -1,10 +1,13 @@
 (ns roughtime-client.core-test
   (:require [clojure.test :refer [deftest is testing]]
+            [roughtime-client.chain :as chain]
             [roughtime-client.core :as core]
             [roughtime-client.request :as request]
+            [roughtime-protocol.client :as protocol]
             [roughtime-protocol.client-udp :as udp]
             [roughtime-protocol.server :as server]
             [roughtime-protocol.sign :as sign]
+            [roughtime-protocol.srep :as srep]
             [roughtime-protocol.util :as u]))
 
 (defn- local-server [key version]
@@ -76,3 +79,47 @@
         (is (= success? (binding [*out* out *err* err] (core/process-request {} {}))))
         (is (= success? (boolean (re-find #":midp 123" (str out)))))
         (is (= (not success?) (boolean (re-find #"No UDP response" (str err)))))))))
+
+(deftest signed-intervals-use-version-units
+  (let [key (sign/gen-ed25519-kp)
+        build srep/srep-bytes]
+    (with-redefs [u/now-seconds (fn ^long [] 1700000000)
+                  u/now-micros (fn ^long [] 1700000000250000)]
+      (doseq [[version raw-radius midpoint radius]
+              [[0          500000 1700000000250000 500000]
+               [0x80000008 1000001 1700000000000000 1000001000000]
+               [0x8000000c      10 1700000000000000 10000000]]]
+        (testing (str "version " version)
+          (with-redefs [udp/send-udp (signed-transport key)
+                        srep/srep-bytes (fn [root opts] (build root (assoc opts :radi raw-radius)))]
+            (let [reply (request/run-single-request (local-server key version))]
+              (is (:ok? reply) (some-> reply :error ex-message))
+              (is (= [midpoint radius] ((juxt :midp-micros :radi-micros) (:results reply))))
+              (is (= [[(- midpoint radius) (+ midpoint radius)]]
+                     (#'chain/get-intervals [reply]))))))))))
+
+(deftest mjd-midnight
+  ;; A decoded draft-02 reply one microsecond before UTC midnight on
+  ;; 1970-01-01. Protocol 0.2.1 cannot produce this wire format itself.
+  (let [day (bit-shift-left 1 40)
+        exchange {:now 86401
+                  :parsed {"VER" 0x80000002
+                           "SREP" {"MIDP" (+ (* 40587 day) 86399999999) "RADI" 10}
+                           "CERT" {"DELE" {"MINT" (* 40587 day)
+                                           "MAXT" (+ (* 40588 day) 1000000)}}}}]
+    (with-redefs [protocol/make-request (constantly exchange)
+                  protocol/validate-response (constantly :ok)]
+      (let [reply (request/run-single-request {})
+            result (:results reply)]
+        (is (= [86399999999 10] ((juxt :midp-micros :radi-micros) result)))
+        (is (= [86399 86401 2 "1s"] ((juxt :midp :maxt :skew :online-key-expires-in) result)))
+        (is (= [[86399999989 86400000009]] (#'chain/get-intervals [reply])))))))
+
+(deftest chain-table-uses-precise-intervals-and-displays-seconds
+  (let [entry {:exchange {:server-map {:name "offline" :public-key "test"}
+                          :parsed {"SREP" {"RADI" 500000}}}
+               :results {:midp 1 :local-time 1 :online-key-expires-in "1h"
+                         :midp-micros 1250000 :radi-micros 500000}}
+        output (with-out-str (#'chain/print-chain [entry]))]
+    (is (= [[750000 1750000]] (#'chain/get-intervals [entry])))
+    (is (re-find #"[|]\s+-0\.25\s+[|]\s+0\.75\s+[|]" output))))

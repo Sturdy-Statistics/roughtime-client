@@ -22,17 +22,14 @@
     (let [response-bytes (have bytes? (get-in exchange [:resp-bytes :bytes]))]
       (response->nonce response-bytes next-server-map))))
 
-(defn- get-intervals [results]
-  (letfn [(interval [el] (let [srep  (get-in el [:exchange :parsed "SREP"])
-                               midp  (have integer? (get-in el [:results :midp]))
-                               radi' (have integer? (get srep "RADI"))
-                               ;; hack: google version uses microseconds
-                               ;; the midp value is already converted to seconds
-                               radi  (if (>= radi' (* 1000 1000))
-                                       (quot radi' (* 1000 1000))
-                                       radi')]
-                           [(- midp radi) (+ midp radi)]))]
-    (mapv interval results)))
+(defn- get-intervals
+  "Inclusive bounds in Unix microseconds for every verified result."
+  [chain]
+  (mapv (fn [{:keys [results]}]
+          (let [midp (have integer? (:midp-micros results))
+                radi (have integer? (:radi-micros results))]
+            [(-' midp radi) (+' midp radi)]))
+        chain))
 
 (defn- run-chained-requests
   [servers initial-nonce]
@@ -85,33 +82,18 @@
 ;;; print a table
 
 (defn- print-chain [chain]
-  (letfn [(pubk [el] (have string?
-                           (get-in el [:exchange :server-map :public-key])))
-          (sname [el] (have string?
-                            (get-in el [:exchange :server-map :name])))
-          (lt [el] (have integer?
-                         (get-in el [:results :local-time])))
-          (exp [el] (have string?
-                          (get-in el [:results :online-key-expires-in])))]
-    (let [intervals (get-intervals chain)
-          local-times (mapv lt chain)
-
-          lo-vals (mapv #(- (first %1) %2) intervals local-times)
-          hi-vals (mapv #(- (last %1) %2) intervals local-times)
-          names (mapv sname chain)
-          exps (mapv exp chain)
-          pks (mapv pubk chain)]
-      (p/print-table
-       (map (fn [n p l h e] {:name n
-                             :public-key p
-                             :lower-limit l
-                             :upper-limit h
-                             :expires-in e})
-            names
-            pks
-            lo-vals
-            hi-vals
-            exps)))))
+  (letfn [(row [{:keys [exchange results]} [lo hi]]
+            ;; The protocol records the local clock in whole Unix seconds.
+            ;; Subtract in microseconds before displaying decimal seconds.
+            (let [local-us (*' (have integer? (:local-time results)) 1000000)
+                  offset #(str (/ (bigdec (-' % local-us)) 1000000M))
+                  server (:server-map exchange)]
+              {:name (have string? (:name server))
+               :public-key (have string? (:public-key server))
+               :lower-limit (offset lo)
+               :upper-limit (offset hi)
+               :expires-in (have string? (:online-key-expires-in results))}))]
+    (p/print-table (map row chain (get-intervals chain)))))
 
 ;;; public API
 

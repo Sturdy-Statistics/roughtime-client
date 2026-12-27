@@ -30,6 +30,8 @@ Example output:
  :online-key-expires-in "∞",
  :maxt 18446744073709551615,
  :midp 1761408075,
+ :midp-micros 1761408075000000,
+ :radi-micros 10000000,
  :local-time 1761408075}
 ```
 
@@ -134,12 +136,26 @@ A small curated set of known servers:
 
 ## Request Chaining
 
-You can also chain requests.
-The command
+Run the default sequence of five servers with
+
 ```bash
 clj -M:run :chain
 ```
-Will chain a request through all servers in the ecosystem and report a bad actor if one is found.
+
+The interval for each verified reply is `:midp-micros` plus or minus
+`:radi-micros`. Both are in microseconds. Google uses Unix microseconds,
+drafts 00–07 encode the midpoint as a Modified Julian Date, and draft 08
+onward uses Unix seconds. The client uses the protocol's precise fields
+when available and converts the wire values by version with protocol 0.2.1.
+
+The table shows `:lower-limit` and `:upper-limit` in decimal seconds
+relative to the local clock reading for that reply. The local reading
+has whole-second precision. A midpoint 0.25 seconds ahead of that reading
+with a 0.5-second radius produces limits of −0.25 and 0.75 seconds.
+
+The current consistency check requires all intervals to overlap. Time
+can pass between queries, so a reported disagreement alone cannot identify
+which server gave an incorrect time.
 
 Example output:
 ```
@@ -169,6 +185,8 @@ clj -M:run :server-name SturdyStatistics
  :online-key-expires-in "∞",
  :maxt 18446744073709551615,
  :midp 1768457585,
+ :midp-micros 1768457585000000,
+ :radi-micros 10000000,
  :local-time 1768457585}
 ```
 
@@ -240,6 +258,8 @@ clj -M:run :server-name int08h :print-request :print-response
  :online-key-expires-in "1d 22h",
  :maxt 1768623487,
  :midp 1768457531,
+ :midp-micros 1768457531000000,
+ :radi-micros 10000000,
  :local-time 1768457531}
 ```
 
