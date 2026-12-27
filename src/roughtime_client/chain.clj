@@ -1,6 +1,7 @@
 (ns roughtime-client.chain
   (:require
    [clojure.pprint            :as    p]
+   [clojure.string            :as    str]
    [roughtime-protocol.util   :as    u]
    [roughtime-protocol.config :refer [ecosystem]]
    [roughtime-protocol.compat :refer [required-nonce-length]]
@@ -44,12 +45,17 @@
     {:status (if (seq conflicts) :inconsistent :consistent)
      :conflicts conflicts}))
 
+(defn- server-label [{:keys [name addresses]}]
+  (if (str/blank? name)
+    (:address (first (filter #(= "udp" (:protocol %)) addresses)))
+    name))
+
 (defn- print-conflicts [chain conflicts]
   (let [bounds (get-intervals chain)
         describe (fn [i]
                    (let [[lo hi] (bounds i)
-                         name (get-in chain [i :exchange :server-map :name])]
-                     (str "#" (inc i) " " name " [" lo ", " hi "]")))]
+                         server (get-in chain [i :exchange :server-map])]
+                     (str "#" (inc i) " " (server-label server) " [" lo ", " hi "]")))]
     (println "Inconsistent signed timestamps (Unix microseconds).")
     (doseq [{:keys [earlier-index later-index gap-micros]} conflicts]
       (println (describe earlier-index) "followed by" (describe later-index)
@@ -64,7 +70,7 @@
             (let [local-us (*' (have integer? (:local-time results)) 1000000)
                   offset #(str (/ (bigdec (-' % local-us)) 1000000M))
                   server (:server-map exchange)]
-              {:name (have string? (:name server))
+              {:name (server-label server)
                :public-key (have string? (:public-key server))
                :response-version (u/long->hex (:response-version results))
                :lower-limit (offset lo)
@@ -107,11 +113,11 @@
     (doseq [{:keys [exchange results]} chain
             :let [server (:server-map exchange)]]
       (when-let [notice (rq/version-fallback server results)]
-        (println (:name server) notice)))
+        (println (server-label server) notice)))
     (when (seq conflicts)
       (print-conflicts chain conflicts))
     (when (= :failed status)
-      (println "Chain failed at" (or (:name failed-server) (str "request #" (inc (count chain))))
+      (println "Chain failed at" (or (server-label failed-server) (str "request #" (inc (count chain))))
                (str "(" (or (ex-message error) (type error)) ")"))))
   (when (seq chain)
     (print-chain chain)))

@@ -245,7 +245,8 @@ standard error. The library returns a map without printing anything.
 For an explicit sequence, call `(chain/run-chained-request servers initial-nonce)`
 with a sequence of server maps. The client uses exactly that order and count.
 Pass `nil` to generate the first nonce or supply a byte array of the length
-required by the first server.
+required by the first server. When a server has no name, the table and
+diagnostics use its first UDP address. The original server map is preserved.
 
 `:chain` holds the accepted replies in order. Each conflict has zero-based
 `:earlier-index` and `:later-index` into that vector and a positive

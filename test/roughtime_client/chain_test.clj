@@ -1,6 +1,7 @@
 (ns roughtime-client.chain-test
   (:require [clojure.test :refer [deftest is testing]]
             [roughtime-client.chain :as chain]
+            [roughtime-client.cli :as cli]
             [roughtime-client.core :as core]
             [roughtime-client.request :as request]
             [roughtime-protocol.client-udp :as udp]
@@ -71,6 +72,22 @@
             (is (= (link-nonce entries i length expected-rand)
                    (seq (get-in entries [i :exchange :request "NONC"]))))))))))
 
+(deftest print-signed-chain-with-manual-servers
+  (let [key (sign/gen-ed25519-kp)
+        cert (server/mint-new-certificate-map (.getPrivate key))
+        pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
+        servers (mapv #(:server (cli/parse ["--address" % "--public-key" pub
+                                            "--version-no" "0x8000000c"]))
+                      ["127.0.0.1:2002" "127.0.0.1:2003"])]
+    (with-redefs [udp/send-udp (fn [_ packet _]
+                                {:bytes (server/respond {:request-bytes packet :cert-map cert})})]
+      (let [result (chain/run-chained-request servers nil)]
+        (is (= :consistent (:status result)))
+        (is (= servers (mapv #(get-in % [:exchange :server-map]) (:chain result))))
+        (let [table (with-out-str (chain/print-result! result))]
+          (is (re-find #"127\.0\.0\.1:2002" table))
+          (is (re-find #"127\.0\.0\.1:2003" table)))))))
+
 (def endpoints
   (mapv #(hash-map :name % :version-no 0x8000000c :public-key "offline")
         ["A" "B" "C"]))
@@ -81,6 +98,20 @@
    :exchange {:server-map server :resp-bytes {:bytes (byte-array [1 2 3])}}
    :results {:midp-micros midpoint :radi-micros 1 :response-version (:version-no server)
              :local-time 0 :online-key-expires-in "1h"}})
+
+(deftest unnamed-server-diagnostics
+  (let [server {:addresses [{:protocol "tcp" :address "other:1234"}
+                            {:protocol "udp" :address "local:2002"}]
+                :public-key "offline" :version-no 0x8000000b}
+        first-reply (assoc-in (reply server 20) [:results :response-version] 0x8000000c)
+        result {:status :failed :chain [first-reply (reply (first endpoints) 10)]
+                :conflicts [{:earlier-index 0 :later-index 1 :gap-micros 8}]
+                :failed-server server :error (ex-info "timeout" {})}
+        err (java.io.StringWriter.)]
+    (binding [*err* err] (with-out-str (chain/print-result! result)))
+    (is (re-find #"local:2002 Version fallback" (str err)))
+    (is (re-find #"#1 local:2002 .*#2 A " (str err)))
+    (is (re-find #"Chain failed at local:2002 .*timeout" (str err)))))
 
 (deftest returns-outcomes-without-printing
   (doseq [[times status conflicts]
