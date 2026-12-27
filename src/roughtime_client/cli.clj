@@ -1,11 +1,10 @@
 (ns roughtime-client.cli
   (:require
    [clojure.string :as string]
-   [roughtime-protocol.client-udp]
+   [roughtime-protocol.client-udp :as udp]
    [roughtime-protocol.config :as config :refer [ecosystem]]
    [babashka.cli :as cli])
   (:import
-   (java.net URI URISyntaxException)
    (java.util Base64)))
 
 (set! *warn-on-reflection* true)
@@ -14,23 +13,6 @@
   (and (string? s)
        (try (= 32 (alength (.decode (Base64/getDecoder) ^String s)))
             (catch IllegalArgumentException _ false))))
-
-;; Remove this compatibility check when the pinned protocol exports parse-address.
-;; Protocol 0.2.1 splits on every colon, so IPv6 cannot be sent safely.
-(defn- check-legacy-address [address]
-  (let [^URI uri (try (URI. (str "udp://" address))
-                      (catch URISyntaxException _ nil))]
-    (when-not (and uri (.getHost uri) (= address (.getRawAuthority uri))
-                   (nil? (.getRawUserInfo uri)) (<= 1 (.getPort uri) 65535))
-      (throw (ex-info "Invalid UDP address. Expected host:port with port 1–65535."
-                      {:address address})))
-    (when (string/starts-with? address "[")
-      (throw (ex-info "IPv6 requires a newer protocol than 0.2.1. Use :local-deps with the sibling checkout."
-                      {:address address})))))
-
-(def ^:private check-address
-  (or (ns-resolve 'roughtime-protocol.client-udp 'parse-address)
-      check-legacy-address))
 
 (defn parse-version
   "Parse a decimal or hexadecimal wire version."
@@ -93,7 +75,7 @@
      :alias :k}
 
     :address
-    {:desc "host:port or [IPv6]:port (IPv6 requires a protocol newer than 0.2.1)"
+    {:desc "host:port or [IPv6]:port"
      :coerce :string
      :alias :a}
 
@@ -137,8 +119,8 @@
 (defn- server-map [opts]
   ;; Keep supplied values distinct from defaults until the preset is known.
   (let [preset (get ecosystem (:server-name opts))
-        udp (first (filter #(= "udp" (:protocol %)) (:addresses preset)))
-        address (get opts :address (:address udp))
+        endpoint (first (filter #(= "udp" (:protocol %)) (:addresses preset)))
+        address (get opts :address (:address endpoint))
         protocol (get opts :protocol "udp")
         server (merge {:msg-size 1024} preset
                       (select-keys opts [:version-no :public-key :msg-size]))]
@@ -147,7 +129,7 @@
                       {:protocol protocol})))
     (when-not address
       (throw (ex-info "No UDP address configured for server" {:server-name (:server-name opts)})))
-    (check-address address)
+    (udp/parse-address address)
     (check-request server)
     (assoc server :addresses [{:protocol "udp" :address address}])))
 

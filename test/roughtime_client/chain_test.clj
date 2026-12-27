@@ -45,6 +45,9 @@
     (.update md ^bytes packet)
     (take length (.digest md ^bytes fresh))))
 
+(defn- signed-reply [cert packet]
+  {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))})
+
 (deftest reconstruct-signed-links
   (let [key (sign/gen-ed25519-kp)
         cert (server/mint-new-certificate-map (.getPrivate key))
@@ -54,8 +57,7 @@
         initial (byte-array (range 32))
         draws (atom 0)]
     (with-redefs [shuffle (fn [_] (throw (AssertionError. "Explicit sequence was shuffled")))
-                  udp/send-udp (fn [_ packet _]
-                                 {:bytes (server/respond {:request-bytes packet :cert-map cert})})
+                  udp/send-udp (fn [_ packet _] (signed-reply cert packet))
                   u/gen-nonce (fn [& {:keys [len] :or {len 32}}]
                                 (byte-array len (byte (swap! draws inc))))]
       (let [entries (:chain (chain/run-chained-request servers initial))]
@@ -79,8 +81,7 @@
         servers (mapv #(:server (cli/parse ["--address" % "--public-key" pub
                                             "--version-no" "0x8000000c"]))
                       ["127.0.0.1:2002" "127.0.0.1:2003"])]
-    (with-redefs [udp/send-udp (fn [_ packet _]
-                                {:bytes (server/respond {:request-bytes packet :cert-map cert})})]
+    (with-redefs [udp/send-udp (fn [_ packet _] (signed-reply cert packet))]
       (let [result (chain/run-chained-request servers nil)]
         (is (= :consistent (:status result)))
         (is (= servers (mapv #(get-in % [:exchange :server-map]) (:chain result))))
@@ -213,7 +214,7 @@
             send (fn [server packet _]
                    (reset! now (+ 1700000000 (offsets (count @calls))))
                    (swap! calls conj (:name server))
-                   {:bytes (server/respond {:request-bytes packet :cert-map cert})})
+                   (signed-reply cert packet))
             {:keys [chain status conflicts]} (with-redefs [udp/send-udp send]
                                                (chain/run-chained-request-default))]
         (is (= 1 @shuffles))

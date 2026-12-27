@@ -10,7 +10,11 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-Requires the Clojure CLI (`clj` / `clojure`).
+Requires the Clojure CLI (`clj` / `clojure`). Until the coordinated release,
+check out the matching
+[protocol](https://github.com/Sturdy-Statistics/roughtime-protocol) branch
+alongside this repository at `../roughtime-protocol`. The offline tests use
+its new response API.
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -42,9 +46,8 @@ fallback still succeeds. The client prints the requested and selected
 versions to standard error so the result on standard output stays readable
 as EDN.
 
-With the sibling protocol (`clj -M:local-deps:run`), a typed reply must
-select a shared version whenever the request and the server's signed
-version list overlap. The pinned release, 0.2.1, lacks this check.
+A typed reply must select a shared version whenever the request and
+the server's signed version list overlap.
 
 You can also pass explicit server parameters (no ecosystem lookup):
 
@@ -54,17 +57,15 @@ clj -M:run :address "roughtime.int08h.com:2002" :public-key "AW5uAoTSTDfG5NfY1bT
 
 ## Tests and public probes
 
-Run `clojure -X:test` for the offline suite, or `clojure -X:local-deps:test`
-to use the adjacent `../roughtime-protocol` checkout. Once dependencies are
-cached, the tests need no network access. They use disposable keys to sign
-and verify responses in memory.
+Run `clojure -X:test` for the offline suite. Once dependencies are cached,
+the tests need no network access. They use disposable keys to sign and
+verify responses in memory.
 
 Run `clojure -M:interop` to query the public servers explicitly. The command
 tries each named preset, including the Google variants, and prints a result
 for each one. A probe passes only when the reply verifies and matches
 the preset's requested version. A fallback counts as a failure. The
-command exits with status 1 if any probe fails. To check the same
-servers with the sibling protocol, use `clojure -M:local-deps:interop`.
+command exits with status 1 if any probe fails.
 
 ## CLI options
 
@@ -124,9 +125,7 @@ size check. For example, switching Cloudflare to Google requires an explicit
 `:msg-size 1024` or larger.
 
 The client accepts DNS names and IPv4 addresses. IPv6 literals require
-brackets, for example `"[::1]:2002"`. The pinned protocol 0.2.1 cannot
-parse IPv6, so the CLI rejects these addresses before sending. Use
-`clj -M:local-deps:run` with the updated sibling protocol for IPv6.
+brackets, for example `"[::1]:2002"`.
 The client only uses UDP, including on retries.
 
 ## Built-in ecosystem
@@ -207,8 +206,8 @@ alongside the exchange so the link can be checked later.
 The interval for each verified reply is `:midp-micros` plus or minus
 `:radi-micros`. Both are in microseconds. Google uses Unix microseconds,
 drafts 00–07 encode the midpoint as a Modified Julian Date, and draft 08
-onward uses Unix seconds. The client uses the protocol's precise fields
-when available and converts the wire values by version with protocol 0.2.1.
+onward uses Unix seconds. The protocol converts all three formats before
+the client compares intervals.
 
 The table shows each reply's `:response-version` in hexadecimal. A fallback
 notice on standard error identifies the server and both versions.

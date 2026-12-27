@@ -24,7 +24,7 @@
   ;; and verification. Only the trip across the network is replaced.
   (let [cert (server/mint-new-certificate-map (.getPrivate key))]
     (fn [_ packet _]
-      {:bytes (server/respond {:request-bytes packet :cert-map cert})})))
+      {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))})))
 
 (deftest verified-response
   (let [key (sign/gen-ed25519-kp)]
@@ -126,6 +126,7 @@
                   u/now-micros (fn ^long [] 1700000000250000)]
       (doseq [[version raw-radius midpoint radius]
               [[0          500000 1700000000250000 500000]
+               [0x80000002     10 1700000000250000 10]
                [0x80000008 1000001 1700000000000000 1000001000000]
                [0x8000000c      10 1700000000000000 10000000]]]
         (testing (str "version " version)
@@ -139,7 +140,7 @@
 
 (deftest mjd-midnight
   ;; A decoded draft-02 reply one microsecond before UTC midnight on
-  ;; 1970-01-01. Protocol 0.2.1 cannot produce this wire format itself.
+  ;; 1970-01-01, received one second into the next day.
   (let [day (bit-shift-left 1 40)
         exchange {:now 86401
                   :parsed {"VER" 0x80000002
