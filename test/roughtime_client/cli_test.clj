@@ -108,6 +108,16 @@
   (doseq [flag ["--version-no" "--address" "--protocol" "--public-key" "--msg-size"]]
     (rejected ["-s" "int08h" flag] (re-pattern flag))))
 
+(deftest inline-options
+  (rejected ["--chain="] #"--chain")
+  (rejected ["--chain=--chain"] #"--chain")
+  (rejected ["--chain=true=no"] #"Unexpected argument")
+  (rejected ["-s" "int08h" "--msg-size=1024=ignored"] #"--msg-size")
+  (let [server (selected-server "--server-name=Cloudflare" "--msg-size=1536"
+                                (str "--public-key=" public-key))]
+    (is (= 1536 (:msg-size server)))
+    (is (= public-key (:public-key server)))))
+
 (deftest wire-versions
   (doseq [version supported-versions]
     (is (= version (:version-no (selected-server "-s" "int08h" "-V" (str version))))))

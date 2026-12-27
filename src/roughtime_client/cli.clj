@@ -133,10 +133,19 @@
     (check-request server)
     (assoc server :addresses [{:protocol "udp" :address address}])))
 
+(defn- expand-arg [arg]
+  ;; babashka.cli treats --chain= as true and drops Base64 padding.
+  (if (string/starts-with? arg "--")
+    (let [[flag value :as parts] (string/split arg #"=" 2)]
+      (when (and value (or (string/blank? value) (string/starts-with? value "-")))
+        (throw (ex-info (str "Missing or invalid value for " flag) {})))
+      parts)
+    [arg]))
+
 (defn parse
   "Return a CLI mode or a complete server and its display options."
   [argv]
-  (let [{:keys [opts args]} (cli/parse-args argv spec)]
+  (let [{:keys [opts args]} (cli/parse-args (mapcat expand-arg argv) spec)]
     (when (seq args)
       (throw (ex-info (str "Unexpected argument " (first args)) {:args args})))
     (cond
