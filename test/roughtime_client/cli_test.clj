@@ -2,7 +2,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [roughtime-client.core :as core]
             [roughtime-client.request :as request]
-            [roughtime-protocol.config :refer [ecosystem]]))
+            [roughtime-protocol.config :refer [ecosystem supported-versions]]
+            [roughtime-protocol.util :as u]))
 
 (def ^:private public-key (:public-key (ecosystem "int08h")))
 
@@ -96,3 +97,61 @@
       (is (= preset (selected-server "-s" "mixed")))
       (rejected ["-s" "tcp"] #"UDP")
       (rejected ["-s" "broken"] #"Invalid UDP address"))))
+
+(deftest strict-command-line
+  (doseq [args [[":server-name" "int08h" ":msg-sze" "1024"]
+                ["-s" "int08h" "--typo"]
+                ["--chain" "--typo"]]]
+    (rejected args #"Unknown option"))
+  (doseq [args [["-s" "int08h" "extra"] ["--chain" "--" "extra"]
+                ["-s" "int08h" "--print-response" "maybe"]]]
+    (rejected args #"Unexpected argument"))
+  (rejected ["--server-name" "missing"] #"server-name")
+  (doseq [args [[] [":version-no" "0"] ["-a" "127.0.0.1:2002" "-k" public-key]]]
+    (rejected args #"--server-name.*--version-no.*--public-key.*--address"))
+  (doseq [flag ["--version-no" "--address" "--protocol" "--public-key" "--msg-size"]]
+    (rejected ["-s" "int08h" flag] (re-pattern flag))))
+
+(deftest wire-versions
+  (doseq [version supported-versions]
+    (is (= version (:version-no (selected-server "-s" "int08h" "-V" (str version))))))
+  (doseq [version ["12" "0x80000007" "4294967296"]]
+    (rejected ["-s" "int08h" "-V" version] #"Unsupported.*version-no"))
+  (doseq [version ["not-hex" "0xffffffffffffffffffffffff" "0x"]]
+    (rejected ["-s" "int08h" "-V" version] #"invalid value for --version-no")))
+
+(deftest raw-public-keys
+  (doseq [key ["not base64!" "" "AA==" (u/bytes->b64 (byte-array 31)) (u/bytes->b64 (byte-array 33))]]
+    (rejected [":server-name" "int08h" ":public-key" key] #"public-key.*32 bytes"))
+  (doseq [name (keys ecosystem)]
+    (is (= (ecosystem name) (selected-server "-s" name)))))
+
+(deftest message-size-follows-effective-version
+  (doseq [[v size] [["0" "1024"] ["0" "2048"] ["0x8000000c" "1012"] ["0x8000000c" "2048"]]]
+    (is (= (parse-long size)
+           (:msg-size (selected-server "-s" "Cloudflare" "-V" v "-n" size)))))
+  (testing "A Google override inherits the 1012-byte preset unless a size is supplied"
+    (rejected ["-s" "Cloudflare" "-V" "0"] #"msg-size.*1024"))
+  (doseq [size ["0" "-4" "1008" "1013" "2052" "999999999" "bad" "1024.0"]]
+    (rejected ["-s" "int08h" "-n" size] #"msg-size")))
+
+(deftest exclusive-chain-mode
+  (doseq [options [[":server-name" "int08h"] [":address" "127.0.0.1:2002"]
+                   [":protocol" "udp"] [":msg-size" "1024"] [":print-request"]
+                   [":version-no" "0"] [":public-key" public-key] [":print-response"]]]
+    (rejected (into [":chain"] options) #"--chain.*alone"))
+  (let [{:keys [status calls out err]} (invoke ["--chain"])]
+    (is (= 0 status))
+    (is (= [:chain] calls))
+    (is (empty? err))
+    (is (not (re-find #"ignoring" out)))))
+
+(deftest help-is-offline
+  (doseq [flag ["--help" "-h" ":help" ":h"]]
+    (let [{:keys [status calls out err]} (invoke [flag])]
+      (is (= 0 status))
+      (is (empty? calls))
+      (is (empty? err))
+      (is (re-find #"--help" out))
+      (is (re-find #"UDP only" out))
+      (is (re-find #"--chain" out)))))

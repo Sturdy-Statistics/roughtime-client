@@ -55,7 +55,12 @@ servers with the sibling protocol, use `clojure -M:local-deps:interop`.
 
 ## CLI options
 
-These options are parsed/validated via `babashka.cli`. Defaults:
+Run `clj -M:run --help` for usage and the available presets. The CLI accepts
+both `:server-name` and `--server-name` style options, including short aliases
+such as `:s` and `-s`. An unknown option, stray argument or invalid setting
+produces a diagnostic on standard error and exit status 1 before any query.
+
+The defaults are
 
 ```clojure
 {:protocol "udp"
@@ -69,11 +74,13 @@ These options are parsed/validated via `babashka.cli`. Defaults:
 | `:server-name`    | `:s`  | string  | —       | Name from the built-in ecosystem (see below).                     |
 | `:address`        | `:a`  | string  | —       | `host:port` or `[IPv6]:port` with a port from 1 to 65535. |
 | `:protocol`       | `:p`  | string  | `udp`   | UDP only, case-insensitive. |
-| `:public-key`     | `:k`  | base64  | —       | Server’s Ed25519 public key (base64).                             |
-| `:version-no`     | `:V`  | string  | —       | Roughtime version (integer or hex), e.g. `"0x8000000c"`.          |
-| `:msg-size`       | `:n`  | long    | `1024`  | Pad messages to this size (bytes).                                |
+| `:public-key`     | `:k`  | base64  | —       | Server’s 32-byte Ed25519 public key encoded in Base64. |
+| `:version-no`     | `:V`  | string  | —       | Supported wire version in decimal or hexadecimal. |
+| `:msg-size`       | `:n`  | long    | `1024`  | Padded message size in bytes, excluding the IETF header. |
 | `:print-request`  | —     | boolean | `false` | Pretty print the serialized request map/frame.                    |
 | `:print-response` | —     | boolean | `false` | Pretty print the server response (CERT, SREP, PATH, etc.).        |
+| `:chain`          | —     | boolean | `false` | Use alone to run the default two-pass chain. |
+| `:help`           | `:h`  | boolean | `false` | Print help and exit without contacting a server. |
 
 ### Selection logic
 
@@ -92,6 +99,17 @@ clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
 You can also override `:public-key` and `:version-no`. Without a preset,
 supply `:address`, `:public-key` and `:version-no` together.
 
+Use the wire version number. Google is `0`. For draft 12, use `0x8000000c`
+or `2147483660`. The CLI rejects `12` and any other wire number outside the
+protocol library's supported list.
+
+The final message size must be a multiple of four. The CLI accepts
+1024–2048 bytes for Google and 1012–2048 for IETF drafts. The latter add
+a 12-byte header to the UDP payload. The 2048-byte ceiling matches the
+server's default maximum. Changing a preset's version also changes the
+size check. For example, switching Cloudflare to Google requires an explicit
+`:msg-size 1024` or larger.
+
 The client accepts DNS names and IPv4 addresses. IPv6 literals require
 brackets, for example `"[::1]:2002"`. The pinned protocol 0.2.1 cannot
 parse IPv6, so the CLI rejects these addresses before sending. Use
@@ -100,14 +118,15 @@ The client only uses UDP, including on retries.
 
 ## Built-in ecosystem
 
-A small curated set of known servers:
+These five presets are used by the default chain. Run `clj -M:run --help`
+to see the additional Google variants.
 
 ```clojure
 {
  "Cloudflare"
  {:name "Cloudflare-Roughtime-2"
   :version "IETF-Roughtime"
-  :version-no "0b000080"
+  :version-no 0x8000000b
   :msg-size 1012
   :public-key "0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg="
   :addresses [{:protocol "udp" :address "roughtime.cloudflare.com:2003"}]}
@@ -115,7 +134,7 @@ A small curated set of known servers:
  "int08h"
  {:name "int08h-Roughtime"
   :version "IETF-Roughtime"
-  :version-no "0c000080"
+  :version-no 0x8000000c
   :msg-size 1024
   :public-key "AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE="
   :addresses [{:protocol "udp" :address "roughtime.int08h.com:2002"}]}
@@ -123,7 +142,7 @@ A small curated set of known servers:
  "roughtime.se"
  {:name "roughtime.se"
   :version "IETF-Roughtime"
-  :version-no "0c000080"
+  :version-no 0x8000000c
   :msg-size 1024
   :public-key "S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI="
   :addresses [{:protocol "udp" :address "roughtime.se:2002"}]}
@@ -131,8 +150,8 @@ A small curated set of known servers:
  "TXRyan"
  {
   :name "time.txryan.com"
-  :version "Google-Roughtime"
-  :version-no 0x00
+  :version "IETF-Roughtime"
+  :version-no 0x8000000c
   :supported-versions nil
   :msg-size 1024
   :public-key-type "ed25519"
@@ -228,8 +247,6 @@ is available as `:delayed-entry` and the chain stops without using it.
 Example output showing the first five rows of a successful chain
 
 ```
-Running chain script; ignoring all other options.
-
 Signed timestamps are consistent with query order.
 
 |                  :name |                                  :public-key | :lower-limit | :upper-limit | :expires-in |

@@ -51,9 +51,8 @@
                  (catch clojure.lang.ExceptionInfo ex {:error ex}))]
     (cond
       (:error cfg) (do (binding [*out* *err*] (println (ex-message (:error cfg)))) 1)
-      (:help cfg) (do (println (cli/usage cli/spec)) 0)
-      (:chain cfg) (do (println "Running chain script; ignoring all other options.\n")
-                       (process-chain))
+      (:help cfg) (do (println (cli/usage)) 0)
+      (:chain cfg) (process-chain)
       :else (if (process-request cfg (:server cfg)) 0 1))))
 
 (defn -main [& argv]
