@@ -10,23 +10,21 @@
 (set! *warn-on-reflection* true)
 
 (defn process-request
-  [cfg server-map]
-  (let [{:keys [ok? exchange error results]} (rq/run-single-request
-                                              server-map
-                                              {:nonce nil})]
-
+  [{:keys [print-request print-response]} server-map]
+  (let [{:keys [ok? exchange error results]} (rq/run-single-request server-map)]
     (when ok?
-      (when (:print-request cfg)
+      (when-let [notice (rq/version-fallback server-map results)]
+        (binding [*out* *err*] (println notice)))
+      (when print-request
         (println "==== REQUEST ====")
         (pprint (tlv/print-rt-message-recursive (:request exchange)))
         (println))
-      (when (:print-response cfg)
+      (when print-response
         (println "==== RESPONSE ====")
         (pprint (tlv/print-rt-message-recursive (:parsed exchange)))
         (println))
-      (let [{:keys [print-request print-response]} cfg]
-        (when (or print-request print-response)
-          (println "==== RESULT ====")))
+      (when (or print-request print-response)
+        (println "==== RESULT ===="))
       (pprint results))
 
     (when-not ok?

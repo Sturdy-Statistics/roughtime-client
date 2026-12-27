@@ -9,7 +9,7 @@
 (set! *warn-on-reflection* true)
 
 ;; Temporary compatibility with protocol 0.2.1. Remove these conversions
-;; when the published process-time supplies both precise fields.
+;; when the published process-time supplies precise times and the version.
 (defn- mjd-micros [stamp]
   (let [day-unit (bit-shift-left 1 40)
         day (quot stamp day-unit)
@@ -18,9 +18,10 @@
       (throw (ex-info "Unsupported MJD time of day" {:timestamp stamp})))
     (+ (* (- day 40587) 86400000000) within-day)))
 
-(defn- legacy-time [parsed result]
+(defn- legacy-time [parsed timing]
   (let [srep (get parsed "SREP")
         version (or (get srep "VER") (get parsed "VER") 0)
+        result (assoc timing :response-version version)
         midpoint (get srep "MIDP")
         radius (get srep "RADI")]
     (when-not (integer? radius)
@@ -46,6 +47,14 @@
     (if (contains? result :midp-micros)
       result
       (legacy-time (:parsed exchange) result))))
+
+(defn version-fallback
+  "Describe a verified reply that used a different version, or return nil."
+  [server results]
+  (let [requested (:version-no server)
+        actual (:response-version results)]
+    (when (not= requested actual)
+      (format "Version fallback from 0x%08x to 0x%08x" requested actual))))
 
 (defn run-single-request
   "Return verified time, exchange data and elapsed nanoseconds through

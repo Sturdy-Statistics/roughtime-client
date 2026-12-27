@@ -26,7 +26,8 @@ clj -M:run :chain
 Example output:
 
 ```
-{:skew 0,
+{:response-version 2147483660,
+ :skew 0,
  :online-key-expires-in "∞",
  :maxt 18446744073709551615,
  :midp 1761408075,
@@ -34,6 +35,16 @@ Example output:
  :radi-micros 10000000,
  :local-time 1761408075}
 ```
+
+`:response-version` is the numeric wire version of the verified reply.
+Google is `0` and draft 12 is `2147483660` (`0x8000000c`). A verified
+fallback still succeeds. The client prints the requested and selected
+versions to standard error so the result on standard output stays readable
+as EDN.
+
+With the sibling protocol (`clj -M:local-deps:run`), a typed reply must
+select a shared version whenever the request and the server's signed
+version list overlap. The pinned release, 0.2.1, lacks this check.
 
 You can also pass explicit server parameters (no ecosystem lookup):
 
@@ -50,7 +61,9 @@ and verify responses in memory.
 
 Run `clojure -M:interop` to query the public servers explicitly. The command
 tries each named preset, including the Google variants, and prints a result
-for each one. It exits with status 1 if any probe fails. To check the same
+for each one. A probe passes only when the reply verifies and matches
+the preset's requested version. A fallback counts as a failure. The
+command exits with status 1 if any probe fails. To check the same
 servers with the sibling protocol, use `clojure -M:local-deps:interop`.
 
 ## CLI options
@@ -197,7 +210,9 @@ drafts 00–07 encode the midpoint as a Modified Julian Date, and draft 08
 onward uses Unix seconds. The client uses the protocol's precise fields
 when available and converts the wire values by version with protocol 0.2.1.
 
-The table shows `:lower-limit` and `:upper-limit` in decimal seconds
+The table shows each reply's `:response-version` in hexadecimal. A fallback
+notice on standard error identifies the server and both versions.
+`:lower-limit` and `:upper-limit` are in decimal seconds
 relative to the local clock reading for that reply. The local reading
 has whole-second precision. A midpoint 0.25 seconds ahead of that reading
 with a 0.5-second radius produces limits of −0.25 and 0.75 seconds.
@@ -249,13 +264,13 @@ Example output showing the first five rows of a successful chain
 ```
 Signed timestamps are consistent with query order.
 
-|                  :name |                                  :public-key | :lower-limit | :upper-limit | :expires-in |
-|------------------------+----------------------------------------------+--------------+--------------+-------------|
-|       int08h-Roughtime | AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE= |           -5 |            5 |           ∞ |
-| Cloudflare-Roughtime-2 | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |           -1 |            1 |     13h 12m |
-|      Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |          -10 |           10 |      1d 11h |
-|           roughtime.se | S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI= |           -1 |            1 |      14d 2h |
-|        time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |           -1 |            1 |      2y 5mo |
+|                  :name |                                  :public-key | :response-version | :lower-limit | :upper-limit | :expires-in |
+|------------------------+----------------------------------------------+-------------------+--------------+--------------+-------------|
+|       int08h-Roughtime | AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE= |        0x8000000c |           -5 |            5 |           ∞ |
+| Cloudflare-Roughtime-2 | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |        0x8000000b |           -1 |            1 |     13h 12m |
+|      Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |        0x8000000c |          -10 |           10 |      1d 11h |
+|           roughtime.se | S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI= |        0x8000000c |           -1 |            1 |      14d 2h |
+|        time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |        0x8000000c |           -1 |            1 |      2y 5mo |
 ```
 
 ## Examples
@@ -267,7 +282,8 @@ clj -M:run :server-name SturdyStatistics
 ```
 
 ```
-{:skew 0,
+{:response-version 2147483660,
+ :skew 0,
  :online-key-expires-in "∞",
  :maxt 18446744073709551615,
  :midp 1768457585,
@@ -340,7 +356,8 @@ clj -M:run :server-name int08h :print-request :print-response
  "INDX" 0}
 
 ==== RESULT ====
-{:skew 0,
+{:response-version 2147483660,
+ :skew 0,
  :online-key-expires-in "1d 22h",
  :maxt 1768623487,
  :midp 1768457531,

@@ -13,7 +13,7 @@
     (with-redefs [request/run-single-request
                   (fn [server & _]
                     (reset! selected server)
-                    {:ok? true :results {}})]
+                    {:ok? true :results {:response-version (:version-no server)}})]
       (with-out-str (is (zero? (core/run-cli (vec args))))))
     @selected))
 
@@ -51,7 +51,7 @@
         calls (atom [])
         status (with-redefs [request/run-single-request (fn [server & _]
                                                           (swap! calls conj server)
-                                                          {:ok? true :results {}})
+                                                          {:ok? true :results {:response-version (:version-no server)}})
                              core/process-chain (fn [] (swap! calls conj :chain) 0)]
                  (binding [*out* out *err* err]
                    (core/run-cli argv)))]

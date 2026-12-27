@@ -79,7 +79,7 @@
   {:ok? true
    :elapsed-ns 0
    :exchange {:server-map server :resp-bytes {:bytes (byte-array [1 2 3])}}
-   :results {:midp-micros midpoint :radi-micros 1
+   :results {:midp-micros midpoint :radi-micros 1 :response-version (:version-no server)
              :local-time 0 :online-key-expires-in "1h"}})
 
 (deftest returns-outcomes-without-printing

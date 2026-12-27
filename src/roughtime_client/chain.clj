@@ -66,6 +66,7 @@
                   server (:server-map exchange)]
               {:name (have string? (:name server))
                :public-key (have string? (:public-key server))
+               :response-version (u/long->hex (:response-version results))
                :lower-limit (offset lo)
                :upper-limit (offset hi)
                :expires-in (have string? (:online-key-expires-in results))}))]
@@ -103,6 +104,10 @@
   (when (= :consistent status)
     (println "Signed timestamps are consistent with query order."))
   (binding [*out* *err*]
+    (doseq [{:keys [exchange results]} chain
+            :let [server (:server-map exchange)]]
+      (when-let [notice (rq/version-fallback server results)]
+        (println (:name server) notice)))
     (when (seq conflicts)
       (print-conflicts chain conflicts))
     (when (= :failed status)

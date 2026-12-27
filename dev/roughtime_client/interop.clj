@@ -4,15 +4,17 @@
             [roughtime-protocol.config :refer [ecosystem]]))
 
 (defn- probe! [name]
-  (let [{:keys [ok? results error]}
+  (let [server (get ecosystem name)
+        {:keys [ok? results error]}
         (try
-          (request/run-single-request (get ecosystem name))
+          (request/run-single-request server)
           (catch Exception ex
-            {:ok? false :error ex}))]
-    (if ok?
-      (println "PASS" name results)
-      (println "FAIL" name (ex-message error)))
-    ok?))
+            {:ok? false :error ex}))
+        fallback (when ok? (request/version-fallback server results))]
+    (cond
+      (not ok?) (do (println "FAIL" name (ex-message error)) false)
+      fallback  (do (println "FAIL" name fallback) false)
+      :else     (do (println "PASS" name results) true))))
 
 (defn -main [& _]
   ;; Try every preset even if an earlier server is unreachable.

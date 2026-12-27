@@ -2,9 +2,11 @@
   (:require [clojure.test :refer [deftest is testing]]
             [roughtime-client.chain :as chain]
             [roughtime-client.core :as core]
+            [roughtime-client.interop :as interop]
             [roughtime-client.request :as request]
             [roughtime-protocol.client :as protocol]
             [roughtime-protocol.client-udp :as udp]
+            [roughtime-protocol.config :as config]
             [roughtime-protocol.server :as server]
             [roughtime-protocol.sign :as sign]
             [roughtime-protocol.srep :as srep]
@@ -27,16 +29,52 @@
 (deftest verified-response
   (let [key (sign/gen-ed25519-kp)]
     (with-redefs [udp/send-udp (signed-transport key)]
-      (doseq [[version length] [[0 64] [0x8000000c 32]]]
+      (doseq [[version length] [[0 64] [0x80000008 32] [0x8000000c 32]]]
         (testing (str "version " version)
           (let [server (local-server key version)
                 nonce (byte-array (range length))
                 {:keys [ok? results exchange]} (request/run-single-request server :nonce nonce)]
             (is (true? ok?))
             (is (= server (:server-map exchange)))
+            (is (= version (:response-version results)))
             (is (u/bytes= nonce (get-in exchange [:request "NONC"])))
             (is (integer? (:midp results)))
             (is (= (- (:local-time results) (:midp results)) (:skew results)))))))))
+
+(deftest signed-version-fallback
+  ;; Offer an unsupported draft directly to exercise a real signed fallback.
+  ;; The CLI parser only allows supported versions.
+  (let [key (sign/gen-ed25519-kp)
+        server (local-server key 0x80000005)
+        out (java.io.StringWriter.)
+        err (java.io.StringWriter.)]
+    (with-redefs [udp/send-udp (signed-transport key)]
+      (let [reply (request/run-single-request server)]
+        (is (:ok? reply))
+        (is (= 0x80000005 (get-in reply [:exchange :server-map :version-no])))
+        (is (= 0x8000000c (get-in reply [:results :response-version])))
+        (is (re-find #"0x8000000c" (with-out-str (#'chain/print-chain [reply]))))
+        (let [warnings (java.io.StringWriter.)]
+          (binding [*err* warnings]
+            (with-out-str (chain/print-result! {:status :consistent :chain [reply]})))
+          (is (re-find #"offline.*fallback.*0x80000005.*0x8000000c" (str warnings)))))
+      (is (true? (binding [*out* out *err* err] (core/process-request {} server))))
+      (is (re-find #":response-version 2147483660" (str out)))
+      (is (re-find #"fallback.*0x80000005.*0x8000000c" (str err))))))
+
+(deftest probes-require-the-requested-version
+  (let [key (sign/gen-ed25519-kp)]
+    (with-redefs [udp/send-udp (signed-transport key)
+                  config/ecosystem {"match" (local-server key 0x8000000c)
+                                    "fallback" (local-server key 0x80000005)
+                                    "bad-key" (local-server (sign/gen-ed25519-kp) 0)}]
+      (doseq [[name pass? diagnostic]
+              [["match" true #"PASS match"]
+               ["fallback" false #"FAIL fallback.*0x80000005.*0x8000000c"]
+               ["bad-key" false #"FAIL bad-key.*Invalid delegation signature"]]]
+        (let [out (java.io.StringWriter.)]
+          (is (= pass? (binding [*out* out] (#'interop/probe! name))))
+          (is (re-find diagnostic (str out))))))))
 
 (deftest verification-failure
   ;; Google omits SRV, so the server answers and verification must reject
@@ -71,12 +109,13 @@
 (deftest single-request-status
   (doseq [success? [true false]]
     (let [result (if success?
-                   {:ok? true :results {:midp 123}}
+                   {:ok? true :results {:midp 123 :response-version 0}}
                    {:ok? false :error (ex-info "No UDP response received" {:attempts 3})})
           out (java.io.StringWriter.)
           err (java.io.StringWriter.)]
       (with-redefs [request/run-single-request (constantly result)]
-        (is (= success? (binding [*out* out *err* err] (core/process-request {} {}))))
+        (is (= success? (binding [*out* out *err* err] (core/process-request {} {:version-no 0}))))
+        (is (= success? (empty? (str err))))
         (is (= success? (boolean (re-find #":midp 123" (str out)))))
         (is (= (not success?) (boolean (re-find #"No UDP response" (str err)))))))))
 
@@ -112,14 +151,17 @@
       (let [reply (request/run-single-request {})
             result (:results reply)]
         (is (= [86399999999 10] ((juxt :midp-micros :radi-micros) result)))
+        (is (= 0x80000002 (:response-version result)))
         (is (= [86399 86401 2 "1s"] ((juxt :midp :maxt :skew :online-key-expires-in) result)))
         (is (= [[86399999989 86400000009]] (#'chain/get-intervals [reply])))))))
 
 (deftest chain-table-uses-precise-intervals-and-displays-seconds
   (let [entry {:exchange {:server-map {:name "offline" :public-key "test"}
                           :parsed {"SREP" {"RADI" 500000}}}
-               :results {:midp 1 :local-time 1 :online-key-expires-in "1h"
+               :results {:midp 1 :local-time 1 :online-key-expires-in "1h" :response-version 0
                          :midp-micros 1250000 :radi-micros 500000}}
         output (with-out-str (#'chain/print-chain [entry]))]
     (is (= [[750000 1750000]] (#'chain/get-intervals [entry])))
+    (is (re-find #":response-version" output))
+    (is (re-find #"0x00000000" output))
     (is (re-find #"[|]\s+-0\.25\s+[|]\s+0\.75\s+[|]" output))))
