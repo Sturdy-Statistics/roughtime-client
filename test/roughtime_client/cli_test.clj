@@ -129,6 +129,9 @@
 (deftest raw-public-keys
   (doseq [key ["not base64!" "" "AA==" (u/bytes->b64 (byte-array 31)) (u/bytes->b64 (byte-array 33))]]
     (rejected [":server-name" "int08h" ":public-key" key] #"public-key.*32 bytes"))
+  (testing "A 32-byte value must also decode as an Ed25519 public key"
+    (rejected ["-s" "int08h" "-V" "0" "-k" (u/bytes->b64 (byte-array 32))]
+              #"public-key.*Ed25519"))
   (doseq [name (keys ecosystem)]
     (is (= (ecosystem name) (selected-server "-s" name)))))
 

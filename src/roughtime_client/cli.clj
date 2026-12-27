@@ -1,18 +1,12 @@
 (ns roughtime-client.cli
   (:require
    [clojure.string :as string]
+   [roughtime-protocol.client :as client]
    [roughtime-protocol.client-udp :as udp]
    [roughtime-protocol.config :as config :refer [ecosystem]]
-   [babashka.cli :as cli])
-  (:import
-   (java.util Base64)))
+   [babashka.cli :as cli]))
 
 (set! *warn-on-reflection* true)
-
-(defn- public-key? [s]
-  (and (string? s)
-       (try (= 32 (alength (.decode (Base64/getDecoder) ^String s)))
-            (catch IllegalArgumentException _ false))))
 
 (defn parse-version
   "Parse a decimal or hexadecimal wire version."
@@ -108,8 +102,7 @@
   (when-not (contains? config/supported-versions-set version-no)
     (throw (ex-info (str "Unsupported --version-no " version-no ". Use a supported wire version.")
                     {:version-no version-no})))
-  (when-not (public-key? public-key)
-    (throw (ex-info "--public-key must decode from Base64 to exactly 32 bytes." {})))
+  (client/parse-server-key public-key)
   ;; Google has no packet header. Use the default server ceiling for CLI requests.
   (let [minimum (if (zero? version-no) 1024 config/min-msg-size)]
     (when-not (and (integer? msg-size) (<= minimum msg-size 2048) (zero? (mod msg-size 4)))
