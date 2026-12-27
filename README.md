@@ -67,8 +67,8 @@ These options are parsed/validated via `babashka.cli`. Defaults:
 | Option            | Alias | Type    | Default | Description                                                       |
 |-------------------|-------|---------|---------|-------------------------------------------------------------------|
 | `:server-name`    | `:s`  | string  | —       | Name from the built-in ecosystem (see below).                     |
-| `:address`        | `:a`  | string  | —       | `host:port` (IPv4/IPv6 or DNS), e.g. `roughtime.int08h.com:2002`. |
-| `:protocol`       | `:p`  | string  | `udp`   | Transport protocol.                                               |
+| `:address`        | `:a`  | string  | —       | `host:port` or `[IPv6]:port` with a port from 1 to 65535. |
+| `:protocol`       | `:p`  | string  | `udp`   | UDP only, case-insensitive. |
 | `:public-key`     | `:k`  | base64  | —       | Server’s Ed25519 public key (base64).                             |
 | `:version-no`     | `:V`  | string  | —       | Roughtime version (integer or hex), e.g. `"0x8000000c"`.          |
 | `:msg-size`       | `:n`  | long    | `1024`  | Pad messages to this size (bytes).                                |
@@ -91,6 +91,12 @@ clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
 
 You can also override `:public-key` and `:version-no`. Without a preset,
 supply `:address`, `:public-key` and `:version-no` together.
+
+The client accepts DNS names and IPv4 addresses. IPv6 literals require
+brackets, for example `"[::1]:2002"`. The pinned protocol 0.2.1 cannot
+parse IPv6, so the CLI rejects these addresses before sending. Use
+`clj -M:local-deps:run` with the updated sibling protocol for IPv6.
+The client only uses UDP, including on retries.
 
 ## Built-in ecosystem
 

@@ -1,9 +1,11 @@
 (ns roughtime-client.cli
   (:require
    [clojure.string :as string]
+   [roughtime-protocol.client-udp]
    [roughtime-protocol.config :refer [ecosystem]]
    [babashka.cli :as cli])
   (:import
+   (java.net URI URISyntaxException)
    (java.util Base64)))
 
 (set! *warn-on-reflection* true)
@@ -15,12 +17,22 @@
       true)
     (catch Exception _ false)))
 
-(defn- host:port? [s]
-  (boolean (and (string? s)
-                (re-matches #"^\[?[A-Za-z0-9\-\._:]+\]?:\d{1,5}$" s))))
+;; Remove this compatibility check when the pinned protocol exports parse-address.
+;; Protocol 0.2.1 splits on every colon, so IPv6 cannot be sent safely.
+(defn- check-legacy-address [address]
+  (let [^URI uri (try (URI. (str "udp://" address))
+                      (catch URISyntaxException _ nil))]
+    (when-not (and uri (.getHost uri) (= address (.getRawAuthority uri))
+                   (nil? (.getRawUserInfo uri)) (<= 1 (.getPort uri) 65535))
+      (throw (ex-info "Invalid UDP address. Expected host:port with port 1–65535."
+                      {:address address})))
+    (when (string/starts-with? address "[")
+      (throw (ex-info "IPv6 requires a newer protocol than 0.2.1. Use :local-deps with the sibling checkout."
+                      {:address address})))))
 
-(defn- protocol? [s]
-  (or (nil? s) (#{"udp" "tcp"} (string/lower-case s))))
+(def ^:private check-address
+  (or (ns-resolve 'roughtime-protocol.client-udp 'parse-address)
+      check-legacy-address))
 
 (defn- pos-long? [x]
   (and (integer? x) (pos? x)))
@@ -85,14 +97,14 @@
      :validate b64?}
 
     :address
-    {:desc "server address, including port number (e.g. \"roughtime.int08h.com:2002\")"
-     :alias :a
-     :validate host:port?}
+    {:desc "server address as host:port or [IPv6]:port"
+     :coerce :string
+     :alias :a}
 
     :protocol
-    {:desc "server protocol [tcp or udp]"
-     :alias :p
-     :validate protocol?}
+    {:desc "transport protocol (UDP only)"
+     :coerce :string
+     :alias :p}
 
     :chain
     {:coerce :boolean
@@ -108,11 +120,18 @@
 (defn- server-map [opts]
   ;; Keep supplied values distinct from defaults until the preset is known.
   (let [preset (get ecosystem (:server-name opts))
-        endpoint (merge {:protocol "udp"} (first (:addresses preset))
-                        (select-keys opts [:protocol :address]))
+        udp (first (filter #(= "udp" (:protocol %)) (:addresses preset)))
+        address (get opts :address (:address udp))
+        protocol (get opts :protocol "udp")
         server (merge {:msg-size 1024} preset
                       (select-keys opts [:version-no :public-key :msg-size]))]
-    (assoc server :addresses [(update endpoint :protocol string/lower-case)])))
+    (when-not (.equalsIgnoreCase "udp" protocol)
+      (throw (ex-info (str "Unsupported transport '" protocol "'. This client supports UDP only.")
+                      {:protocol protocol})))
+    (when-not address
+      (throw (ex-info "No UDP address configured for server" {:server-name (:server-name opts)})))
+    (check-address address)
+    (assoc server :addresses [{:protocol "udp" :address address}])))
 
 (defn parse
   "Return a CLI mode or a complete server and its display options."
