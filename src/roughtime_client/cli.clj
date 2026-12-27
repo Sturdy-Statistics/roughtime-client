@@ -8,12 +8,6 @@
 
 (set! *warn-on-reflection* true)
 
-(def defaults
-  {:protocol "udp"
-   :msg-size 1024
-   :print-request false
-   :print-response false})
-
 (defn- b64? [s]
   (try
     (when (string? s)
@@ -111,47 +105,24 @@
 (defn- have-triple? [opts]
   (every? #(some? (get opts %)) [:version-no :public-key :address]))
 
-(defn- expand-server-name
-  "If :server-name present, merge its connection details from ecosystem."
-  [opts]
-  (if-let [nm (:server-name opts)]
-    (merge opts (select-keys (get ecosystem nm)
-                             [:version-no :public-key :address :protocol :msg-size]))
-    opts))
+(defn- server-map [opts]
+  ;; Keep supplied values distinct from defaults until the preset is known.
+  (let [preset (get ecosystem (:server-name opts))
+        endpoint (merge {:protocol "udp"} (first (:addresses preset))
+                        (select-keys opts [:protocol :address]))
+        server (merge {:msg-size 1024} preset
+                      (select-keys opts [:version-no :public-key :msg-size]))]
+    (assoc server :addresses [(update endpoint :protocol string/lower-case)])))
 
-(defn- print-errors! [errors]
-  (binding [*out* *err*]
-    (doseq [e errors] (println e)))
-  (println (usage spec))
-  (flush)
-  (Thread/sleep 10)
-  (System/exit 1))
-
-(defn parse!
-  "Parse argv with babashka.cli, apply defaults & validation, check presence rule,
-   expand :server-name, and return the final opts map."
+(defn parse
+  "Return a CLI mode or a complete server and its display options."
   [argv]
-  (let [{:keys [opts errors]} (cli/parse-args argv
-                                              {:spec (:spec spec)
-                                               :exec-args defaults})]
-    (when (seq errors)
-      (print-errors! errors))
-
-    (when (or (:help opts) (:h opts))
-      (println (usage spec))
-      (flush)
-      (Thread/sleep 10)
-      (System/exit 0))
-
-    ;; Presence rule: require either a known server-name OR the raw triple.
-    (when (not (or (:chain opts) (:server-name opts) (have-triple? opts)))
-      (print-errors!
-       ["Error: provide either --server-name or all of --version-no --public-key --address."]))
-
-    (when (:chain opts)
-      (println "Running chain script; ignoring all other options.\n"))
-
-    ;; Normalize (prefer the named server’s connection fields)
-    (-> opts
-        (update :protocol #(some-> % string/lower-case))
-        (expand-server-name))))
+  (let [{:keys [opts]} (cli/parse-args argv spec)]
+    (cond
+      (or (:help opts) (:h opts)) {:help true}
+      (:chain opts) {:chain true}
+      (or (:server-name opts) (have-triple? opts))
+      (assoc (select-keys opts [:print-request :print-response]) :server (server-map opts))
+      :else
+      (throw (ex-info "Provide --server-name or all of --version-no, --public-key and --address."
+                      {})))))

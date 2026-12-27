@@ -77,8 +77,20 @@ These options are parsed/validated via `babashka.cli`. Defaults:
 
 ### Selection logic
 
-- If `:server-name` is provided, the client loads connection parameters from the *ecosystem* (below) and applies CLI overrides (e.g., `:protocol`, `:msg-size`).
-- Otherwise, it expects at least `:address`, `:public-key`, and `:version-no`.
+Explicit options take precedence over the named server's settings. The
+client fills in any remaining values from the defaults above. For example,
+Cloudflare uses a 1012-byte message unless you supply `:msg-size`, even
+when the size you specify is the global default of 1024.
+
+To query a local instance with the same public key and wire version as
+the SturdyStatistics preset, override just the destination.
+
+```bash
+clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
+```
+
+You can also override `:public-key` and `:version-no`. Without a preset,
+supply `:address`, `:public-key` and `:version-no` together.
 
 ## Built-in ecosystem
 

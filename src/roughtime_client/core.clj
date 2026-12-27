@@ -2,19 +2,12 @@
   (:gen-class)
   (:require
    [clojure.pprint :refer [pprint]]
-   [roughtime-protocol.config   :refer [ecosystem]]
    [roughtime-protocol.tlv      :as tlv]
    [roughtime-client.cli        :as cli]
    [roughtime-client.request    :as rq]
    [roughtime-client.chain      :as ch]))
 
 (set! *warn-on-reflection* true)
-
-(defn- normalize-address
-  "nest keys `:protocol` and `:address` under `:addresses`"
-  [server-map]
-  (assoc (dissoc server-map :protocol :address)
-         :addresses [(select-keys server-map [:protocol :address])]))
 
 (defn process-request
   [cfg server-map]
@@ -51,13 +44,19 @@
       :failed 1
       :inconsistent 2)))
 
+(defn run-cli
+  "Run one invocation and return its exit status."
+  [argv]
+  (let [cfg (try (cli/parse argv)
+                 (catch clojure.lang.ExceptionInfo ex {:error ex}))]
+    (cond
+      (:error cfg) (do (binding [*out* *err*] (println (ex-message (:error cfg)))) 1)
+      (:help cfg) (do (println (cli/usage cli/spec)) 0)
+      (:chain cfg) (do (println "Running chain script; ignoring all other options.\n")
+                       (process-chain))
+      :else (if (process-request cfg (:server cfg)) 0 1))))
+
 (defn -main [& argv]
-  (let [cfg (cli/parse! (vec argv))
-        status (if (:chain cfg)
-                 (process-chain)
-                 (let [server-map (if-let [nm (:server-name cfg)]
-                                    (get ecosystem nm)
-                                    (normalize-address cfg))]
-                   (if (process-request cfg server-map) 0 1)))]
+  (let [status (run-cli (vec argv))]
     (when-not (zero? status)
       (System/exit status))))
