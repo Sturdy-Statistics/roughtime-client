@@ -128,6 +128,13 @@ The client accepts DNS names and IPv4 addresses. IPv6 literals require
 brackets, for example `"[::1]:2002"`.
 The client only uses UDP, including on retries.
 
+### Future CLI work
+
+The client uses `babashka.cli`. Evaluate whether `clojure.tools.cli` could
+simplify argument parsing while preserving keyword options and Base64 padding.
+Use the [offline CLI tests](test/roughtime_client/cli_test.clj) to check that
+malformed arguments still fail before any query.
+
 ## Built-in ecosystem
 
 These five presets are used by the default chain. Run `clj -M:run --help`
