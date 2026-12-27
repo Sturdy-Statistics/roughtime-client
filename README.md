@@ -38,6 +38,18 @@ You can also pass explicit server parameters (no ecosystem lookup):
 clj -M:run :address "roughtime.int08h.com:2002" :public-key "AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE=" :version-no "0x8000000c" :protocol "udp"
 ```
 
+## Tests and public probes
+
+Run `clojure -X:test` for the offline suite, or `clojure -X:local-deps:test`
+to use the adjacent `../roughtime-protocol` checkout. Once dependencies are
+cached, the tests need no network access. They use disposable keys to sign
+and verify responses in memory.
+
+Run `clojure -M:interop` to query the public servers explicitly. The command
+tries each named preset, including the Google variants, and prints a result
+for each one. It exits with status 1 if any probe fails. To check the same
+servers with the sibling protocol, use `clojure -M:local-deps:interop`.
+
 ## CLI options
 
 These options are parsed/validated via `babashka.cli`. Defaults:
