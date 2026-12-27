@@ -37,8 +37,11 @@
       (pprint results))
 
     (when-not ok?
-      (println (format "Caught error `%s`:" (ex-message error)))
-      (pprint (ex-data error)))))
+      (binding [*out* *err*]
+        (println (ex-message error))
+        (when-let [data (not-empty (ex-data error))]
+          (pprint data))))
+    ok?))
 
 (defn -main [& argv]
 
@@ -49,4 +52,5 @@
 
     (if (:chain cfg)
       (ch/run-chained-request-default)
-      (process-request cfg server-map))))
+      (when-not (process-request cfg server-map)
+        (System/exit 1)))))

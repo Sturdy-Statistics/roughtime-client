@@ -2,6 +2,7 @@
 
 A tiny Clojure CLI client for [Roughtime](https://datatracker.ietf.org/doc/draft-ietf-ntp-roughtime/) servers.
 It crafts a request, verifies the response, and prints the verified time and skew.
+A failed single request prints a diagnostic to standard error and exits with status 1.
 
 While this may be used as a CLI client, its primary purpose is to demonstrate how to make Roughtime requests in client applications.
 
