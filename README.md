@@ -21,23 +21,23 @@ its new response API.
 clj -M:run :server-name SturdyStatistics
 
 # Verbose (pretty-print request/response frames):
-clj -M:run :server-name int08h :print-request :print-response
+clj -M:run :server-name SturdyStatistics :print-request :print-response
 
 # Chain a request through known servers
 clj -M:run :chain
 ```
 
-Example output:
+The first command prints a result like this one from the [recorded exchange](#examples).
 
 ```
 {:response-version 2147483660,
  :skew 0,
- :online-key-expires-in "∞",
- :maxt 18446744073709551615,
- :midp 1761408075,
- :midp-micros 1761408075000000,
+ :online-key-expires-in "1d 22h",
+ :maxt 1768623487N,
+ :midp 1768457531N,
+ :midp-micros 1768457531000000N,
  :radi-micros 10000000,
- :local-time 1761408075}
+ :local-time 1768457531}
 ```
 
 `:response-version` is the numeric wire version of the verified reply.
@@ -275,33 +275,17 @@ Signed timestamps are consistent with query order.
 
 ## Examples
 
-Query a named server:
+Here is the full exchange behind the [quick start](#quick-start) result.
+The request's `VER` lists offered versions. The signed response's `VER`
+gives the selected version and `VERS` lists supported versions.
 
 ```bash
-clj -M:run :server-name SturdyStatistics
-```
-
-```
-{:response-version 2147483660,
- :skew 0,
- :online-key-expires-in "∞",
- :maxt 18446744073709551615,
- :midp 1768457585,
- :midp-micros 1768457585000000,
- :radi-micros 10000000,
- :local-time 1768457585}
-```
-
-
-Verbose request/response:
-
-```bash
-clj -M:run :server-name int08h :print-request :print-response
+clj -M:run :server-name SturdyStatistics :print-request :print-response
 ```
 
 ```
 ==== REQUEST ====
-{"VER" "0x8000000c",
+{"VER" ["0x8000000c"],
  "SRV"
  ["4a4344b8 ed36a263 cae105a2 92fe2661"
   "d964691d be07548f 43b5b523 2671f3ab"],
@@ -327,7 +311,7 @@ clj -M:run :server-name int08h :print-request :print-response
   "RADI" 10,
   "MIDP" 1768457531,
   "VERS"
-  ("0"
+  ["0"
    "0x80000001"
    "0x80000002"
    "0x80000003"
@@ -337,7 +321,7 @@ clj -M:run :server-name int08h :print-request :print-response
    "0x80000009"
    "0x8000000a"
    "0x8000000b"
-   "0x8000000c"),
+   "0x8000000c"],
   "ROOT"
   ["f5681bf4 c46ee065 3f21988c 23ed8708"
    "9461c0c8 b2267f4e f2720269 0105d74f"]},
@@ -359,9 +343,9 @@ clj -M:run :server-name int08h :print-request :print-response
 {:response-version 2147483660,
  :skew 0,
  :online-key-expires-in "1d 22h",
- :maxt 1768623487,
- :midp 1768457531,
- :midp-micros 1768457531000000,
+ :maxt 1768623487N,
+ :midp 1768457531N,
+ :midp-micros 1768457531000000N,
  :radi-micros 10000000,
  :local-time 1768457531}
 ```
