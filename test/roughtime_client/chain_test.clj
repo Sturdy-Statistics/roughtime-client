@@ -1,6 +1,8 @@
 (ns roughtime-client.chain-test
   (:require [clojure.test :refer [deftest is testing]]
             [roughtime-client.chain :as chain]
+            [roughtime-client.core :as core]
+            [roughtime-client.request :as request]
             [roughtime-protocol.client-udp :as udp]
             [roughtime-protocol.server :as server]
             [roughtime-protocol.sign :as sign]
@@ -47,8 +49,9 @@
                                  {:bytes (server/respond {:request-bytes packet :cert-map cert})})
                   u/gen-nonce (fn [& {:keys [len] :or {len 32}}]
                                 (byte-array len (byte (swap! draws inc))))]
-      (let [entries (:chain (#'chain/run-chained-requests servers initial))]
+      (let [entries (:chain (chain/run-chained-request servers initial))]
         (is (= 3 (count entries)))
+        (is (every? #(nat-int? (:elapsed-ns %)) entries))
         (is (= 2 @draws))
         (is (nil? (:rand (first entries))))
         (is (u/bytes= initial (get-in entries [0 :exchange :request "NONC"])))
@@ -62,3 +65,95 @@
             (is (= (vec expected-rand) (vec (:rand (entries i)))))
             (is (= (take length (.digest md ^bytes expected-rand))
                    (seq (get-in entries [i :exchange :request "NONC"]))))))))))
+
+(def endpoints
+  (mapv #(hash-map :name % :version-no 0x8000000c :public-key "offline")
+        ["A" "B" "C"]))
+
+(defn- reply [server midpoint]
+  {:ok? true
+   :elapsed-ns 0
+   :exchange {:server-map server :resp-bytes {:bytes (byte-array [1 2 3])}}
+   :results {:midp-micros midpoint :radi-micros 1
+             :local-time 0 :online-key-expires-in "1h"}})
+
+(deftest returns-outcomes-without-printing
+  (doseq [[times status conflicts]
+          [[[10 20 30] :consistent []]
+           [[20 10 30] :inconsistent [{:earlier-index 0 :later-index 1 :gap-micros 8}]]]]
+    (let [output (java.io.StringWriter.)
+          replies (zipmap endpoints times)
+          result (with-redefs [request/run-single-request
+                               (fn [server & _] (reply server (replies server)))]
+                   (binding [*out* output *err* output]
+                     (chain/run-chained-request endpoints nil)))]
+      (is (= "" (str output)))
+      (is (= status (:status result)))
+      (is (= conflicts (:conflicts result)))
+      (is (= times (mapv #(get-in % [:results :midp-micros]) (:chain result)))))))
+
+(deftest stop-at-first-failure
+  (let [[a b] endpoints
+        first-reply (reply a 10)]
+    (doseq [cause [(java.net.SocketTimeoutException. "timeout")
+                   (ex-info "invalid signature" {})]]
+      (let [calls (atom [])
+            result (with-redefs [request/run-single-request
+                                 (fn [server & _]
+                                   (swap! calls conj server)
+                                   (if (= a server) first-reply {:ok? false :error cause}))]
+                     (chain/run-chained-request endpoints nil))]
+        (is (= [a b] @calls))
+        (is (= :failed (:status result)))
+        (is (= [first-reply] (:chain result)))
+        (is (= b (:failed-server result)))
+        (is (identical? cause (:error result)))))))
+
+(deftest stop-on-excessive-delay
+  (let [[a b] endpoints
+        calls (atom [])
+        result (with-redefs [request/run-single-request
+                             (fn [server & _]
+                               (swap! calls conj server)
+                               (assoc (reply server 10) :elapsed-ns
+                                      (if (= a server) 3000000000 3000000001)))]
+                 (chain/run-chained-request endpoints nil))]
+    (is (= [a b] @calls))
+    (is (= :failed (:status result)))
+    (is (= [3000000000] (mapv :elapsed-ns (:chain result))))
+    (is (= b (:failed-server result)))
+    (is (= 3000000001 (get-in result [:delayed-entry :elapsed-ns])))
+    (is (= 3000000001 (:elapsed-ns (ex-data (:error result)))))))
+
+(deftest interrupted-chain-retains-earlier-conflicts
+  (let [cause (IllegalArgumentException. "invalid packet")
+        result (with-redefs [request/run-single-request
+                             (fn [server & _]
+                               (case (:name server)
+                                 "A" (reply server 20)
+                                 "B" (reply server 10)
+                                 "C" (throw cause)))]
+                 (chain/run-chained-request endpoints nil))]
+    (is (= :failed (:status result)))
+    (is (identical? cause (:error result)))
+    (is (= [{:earlier-index 0 :later-index 1 :gap-micros 8}] (:conflicts result)))))
+
+(deftest chain-cli-status
+  (let [[a b] endpoints]
+    (doseq [[code result diagnostic]
+            [[0 {:status :consistent :chain [(reply a 10) (reply b 20)]} #"^$"]
+             [1 {:status :failed :chain [(reply a 10)]
+                 :failed-server b :error (ex-info "timeout" {})} #"B.*timeout"]
+             [2 {:status :inconsistent :chain [(reply a 20) (reply b 10)]
+                 :conflicts [{:earlier-index 0 :later-index 1 :gap-micros 8}]}
+              #"#1 A .*#2 B .*gap 8 µs"]]]
+      (let [out (java.io.StringWriter.)
+            err (java.io.StringWriter.)]
+        (with-redefs [chain/run-chained-request-default (constantly result)]
+          (is (= code (binding [*out* out *err* err] (core/process-chain))))
+          (is (re-find diagnostic (str err)))
+          (is (re-find #":lower-limit" (str out)))
+          (is (= (zero? code) (boolean (re-find #"consistent with query order" (str out))))))))))
+
+(deftest empty-chain-cannot-report-success
+  (is (= :failed (:status (chain/run-chained-request [] nil)))))

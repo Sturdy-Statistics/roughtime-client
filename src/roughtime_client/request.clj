@@ -48,14 +48,17 @@
       (legacy-time (:parsed exchange) result))))
 
 (defn run-single-request
-  "Return verified time and exchange data, or the original transport,
-  decoding or verification exception in :error."
+  "Return verified time, exchange data and elapsed nanoseconds through
+  decoding, or the original transport, decoding or verification exception."
   [server-map & {:keys [nonce]}]
   (try
-    (let [exchange (make-request server-map (cond-> {} nonce (assoc :nonce nonce)))]
+    (let [start (System/nanoTime)
+          exchange (make-request server-map (cond-> {} nonce (assoc :nonce nonce)))
+          elapsed (unchecked-subtract (System/nanoTime) start)]
       (when-not (validate-response exchange)
         (throw (ex-info "Response verification failed" {})))
       {:ok? true
+       :elapsed-ns elapsed
        :exchange exchange
        :results (precise-time exchange)})
     (catch ExceptionInfo ex {:ok? false :error ex})

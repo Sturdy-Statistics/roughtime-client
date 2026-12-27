@@ -168,7 +168,37 @@ later reply's upper bound. Equal endpoints are consistent. The client prints
 the conflicting intervals and their gap in microseconds. A conflict alone
 cannot establish which server gave an incorrect time.
 
-Example output:
+### Chain results
+
+The CLI prints the table to standard output and sends diagnostics to
+standard error. The library returns a map without printing anything.
+
+| Exit code | `:status` | Meaning |
+| --- | --- | --- |
+| 0 | `:consistent` | Every exchange succeeded and the intervals permit the query order. |
+| 1 | `:failed` | The chain stopped at a timeout, invalid reply, excessive delay or other request error. |
+| 2 | `:inconsistent` | All exchanges succeeded and at least one pair contradicts the query order. |
+
+```clojure
+(require '[roughtime-client.chain :as chain])
+(def result (chain/run-chained-request-default))
+(select-keys result [:status :conflicts])
+```
+
+`:chain` holds the accepted replies in order. Each conflict has zero-based
+`:earlier-index` and `:later-index` into that vector and a positive
+`:gap-micros`. The CLI numbers replies from one. On failure the result
+retains the verified prefix and its conflicts, the `:failed-server` map
+and the original exception in `:error`. The client keeps these in memory.
+
+The client accepts up to three seconds per exchange, allowing for the
+three one-second UDP attempts. It measures elapsed time on a monotonic clock
+from request construction through DNS, retries and decoding, before signature
+verification. This is a check when the call returns. A verified late reply
+is available as `:delayed-entry` and the chain stops without using it.
+
+Example output
+
 ```
 Running chain script; ignoring all other options.
 

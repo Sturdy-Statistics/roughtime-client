@@ -43,14 +43,21 @@
           (pprint data))))
     ok?))
 
+(defn process-chain []
+  (let [result (ch/run-chained-request-default)]
+    (ch/print-result! result)
+    (case (:status result)
+      :consistent 0
+      :failed 1
+      :inconsistent 2)))
+
 (defn -main [& argv]
-
   (let [cfg (cli/parse! (vec argv))
-        server-map (if-let [nm (:server-name cfg)]
-                     (get ecosystem nm)
-                     (normalize-address cfg))]
-
-    (if (:chain cfg)
-      (ch/run-chained-request-default)
-      (when-not (process-request cfg server-map)
-        (System/exit 1)))))
+        status (if (:chain cfg)
+                 (process-chain)
+                 (let [server-map (if-let [nm (:server-name cfg)]
+                                    (get ecosystem nm)
+                                    (normalize-address cfg))]
+                   (if (process-request cfg server-map) 0 1)))]
+    (when-not (zero? status)
+      (System/exit status))))

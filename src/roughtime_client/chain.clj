@@ -26,20 +26,8 @@
             [(-' midp radi) (+' midp radi)]))
         chain))
 
-(defn- run-chained-requests
-  [servers initial-nonce]
-  (let [chain (reduce (fn [acc server]
-                        (let [resp (query server (peek acc) initial-nonce)]
-                          (if (:ok? resp)
-                            (conj acc resp)
-                            (reduced (conj acc (assoc resp :error "Chain broken"))))))
-                      []
-                      servers)]
-    (if (every? :ok? chain)
-      {:ok? true
-       :chain chain}
-      {:ok? false
-       :results chain})))
+;; Allow the protocol's three one-second UDP attempts per exchange.
+(def ^:private max-elapsed-ns 3000000000)
 
 ;;; check timestamp consistency
 
@@ -83,17 +71,44 @@
                :expires-in (have string? (:online-key-expires-in results))}))]
     (p/print-table (map row chain (get-intervals chain)))))
 
+(defn- failed-chain [chain server cause]
+  (assoc (validate-chain chain)
+         :status :failed :chain chain :failed-server server :error cause))
+
 ;;; public API
 
 (defn run-chained-request
+  "Query servers in the supplied order. A nil initial nonce selects a random
+  one. Return :status, :chain and zero-based :conflicts. On failure, stop and
+  retain the accepted prefix, :failed-server and :error."
   [servers initial-nonce]
-  (let [{:keys [ok? chain]} (run-chained-requests servers initial-nonce)]
-    (when-not ok?
-      (throw (ex-info "Chain broken" {:error (-> chain last :error)})))
-    (let [{:keys [status conflicts]} (validate-chain chain)]
-      (case status
-        :consistent (println "Signed timestamps are consistent with query order.")
-        :inconsistent (print-conflicts chain conflicts)))
+  (if (empty? servers)
+    (failed-chain [] nil (ex-info "No servers to query" {}))
+    (loop [remaining (seq servers) chain []]
+      (if remaining
+        (let [server (first remaining)
+              entry (try
+                      (query server (peek chain) initial-nonce)
+                      (catch Exception ex {:ok? false :error ex}))]
+          (cond
+            (not (:ok? entry)) (failed-chain chain server (:error entry))
+            (> (:elapsed-ns entry) max-elapsed-ns)
+            (let [cause (ex-info "Exchange exceeded the three-second limit"
+                                 {:elapsed-ns (:elapsed-ns entry) :limit-ns max-elapsed-ns})]
+              (assoc (failed-chain chain server cause) :delayed-entry entry))
+            :else (recur (next remaining) (conj chain entry))))
+        (assoc (validate-chain chain) :chain chain)))))
+
+(defn print-result! [{:keys [status chain conflicts failed-server error]}]
+  (when (= :consistent status)
+    (println "Signed timestamps are consistent with query order."))
+  (binding [*out* *err*]
+    (when (seq conflicts)
+      (print-conflicts chain conflicts))
+    (when (= :failed status)
+      (println "Chain failed at" (or (:name failed-server) (str "request #" (inc (count chain))))
+               (str "(" (or (ex-message error) (type error)) ")"))))
+  (when (seq chain)
     (print-chain chain)))
 
 (defn run-chained-request-default
