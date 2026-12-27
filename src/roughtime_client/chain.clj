@@ -51,33 +51,29 @@
 
 ;;; check timestamp consistency
 
-(defn- check-consistency [results]
-  (let [intervals (get-intervals results)
-        max-start (apply max (map first intervals))
-        min-end   (apply min (map second intervals))]
-    (<= max-start min-end)))
+(defn- validate-chain [chain]
+  ;; RFC 10049 §8.2. Each later response may be arbitrarily far ahead.
+  ;; Only an earlier lower bound above a later upper bound contradicts order.
+  (let [bounds (get-intervals chain)
+        n (count bounds)
+        conflicts (vec (for [i (range n)
+                             j (range (inc i) n)
+                             :let [gap (-' (first (bounds i)) (second (bounds j)))]
+                             :when (pos? gap)]
+                         {:earlier-index i :later-index j :gap-micros gap}))]
+    {:status (if (seq conflicts) :inconsistent :consistent)
+     :conflicts conflicts}))
 
-(defn- find-culprit [results]
-  (for [i (range (count results))
-        :let [subset (keep-indexed #(when (not= %1 i) %2) results)]
-        :when (check-consistency subset)]
-    (nth results i)))
-
-(defn- validate-chain [results]
-  (if (check-consistency results)
-    {:status :ok}
-    (let [culprits (find-culprit results)]
-      (cond
-        (empty? culprits)
-        {:status :failed-multiple
-         :server nil}
-
-        (= 1 (count culprits))
-        {:status :bad-actor
-         :server (first culprits)}
-
-        :else
-        (throw (ex-info "ambiguous status" {:possible-culprits culprits}))))))
+(defn- print-conflicts [chain conflicts]
+  (let [bounds (get-intervals chain)
+        describe (fn [i]
+                   (let [[lo hi] (bounds i)
+                         name (get-in chain [i :exchange :server-map :name])]
+                     (str "#" (inc i) " " name " [" lo ", " hi "]")))]
+    (println "Inconsistent signed timestamps (Unix microseconds).")
+    (doseq [{:keys [earlier-index later-index gap-micros]} conflicts]
+      (println (describe earlier-index) "followed by" (describe later-index)
+               (str "(gap " gap-micros " µs)")))))
 
 ;;; print a table
 
@@ -99,22 +95,14 @@
 
 (defn run-chained-request
   [servers initial-nonce]
-  (letfn [(pubk [el] (have string?
-                           (get-in el [:exchange :server-map :public-key])))
-          (sname [el] (have string?
-                            (get-in el [:exchange :server-map :name])))
-          (throw-shade [server]
-            (println (format "Single bad actor found:\n  name: %s\n  public key: %s\n"
-                             (sname server)
-                             (pubk server))))]
-    (let [{:keys [ok? chain]} (run-chained-requests servers initial-nonce)]
-      (when-not ok?
-        (throw (ex-info "Chain broken" {:error (-> chain last :error)})))
-      (let [{:keys [status server]} (validate-chain chain)]
-        (case status
-          :ok (println "All servers are consistent.")
-          :bad-actor (throw-shade server)))
-      (print-chain chain))))
+  (let [{:keys [ok? chain]} (run-chained-requests servers initial-nonce)]
+    (when-not ok?
+      (throw (ex-info "Chain broken" {:error (-> chain last :error)})))
+    (let [{:keys [status conflicts]} (validate-chain chain)]
+      (case status
+        :consistent (println "Signed timestamps are consistent with query order.")
+        :inconsistent (print-conflicts chain conflicts)))
+    (print-chain chain)))
 
 (defn run-chained-request-default
   []

@@ -153,15 +153,19 @@ relative to the local clock reading for that reply. The local reading
 has whole-second precision. A midpoint 0.25 seconds ahead of that reading
 with a 0.5-second radius produces limits of −0.25 and 0.75 seconds.
 
-The current consistency check requires all intervals to overlap. Time
-can pass between queries, so a reported disagreement alone cannot identify
-which server gave an incorrect time.
+The client checks every pair in query order, including nonadjacent replies,
+using the [causal ordering rule in RFC 10049 §8.2](https://www.rfc-editor.org/rfc/rfc10049.html#section-8.2).
+Time can pass between replies, so their intervals may be disjoint. A
+contradiction occurs only when the earlier reply's lower bound exceeds the
+later reply's upper bound. Equal endpoints are consistent. The client prints
+the conflicting intervals and their gap in microseconds. A conflict alone
+cannot establish which server gave an incorrect time.
 
 Example output:
 ```
 Running chain script; ignoring all other options.
 
-All servers are consistent.
+Signed timestamps are consistent with query order.
 
 |                  :name |                                  :public-key | :lower-limit | :upper-limit | :expires-in |
 |------------------------+----------------------------------------------+--------------+--------------+-------------|
