@@ -10,11 +10,10 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-Requires the Clojure CLI (`clj` / `clojure`). Until the coordinated release,
-check out the matching
-[protocol](https://github.com/Sturdy-Statistics/roughtime-protocol) branch
-alongside this repository at `../roughtime-protocol`. The offline tests use
-its new response API.
+Run these commands from the client repository with the Clojure CLI
+(`clj` or `clojure`). The CLI downloads
+[roughtime-protocol 0.3.0](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.3.0)
+from Clojars on first use.
 
 ```bash
 # Query a named server from the built-in ecosystem:
