@@ -106,13 +106,13 @@
   (let [server (local-server (sign/gen-ed25519-kp) 0x8000000c)
         attempts (atom 0)
         now (atom 0)]
-    ;; The transport returns nil on a receive timeout. Run the real retry
-    ;; policy against a numeric loopback address without opening a socket.
+    ;; Simulate receive timeouts without opening a socket.
     (binding [udp/*retry-context* {:peers (atom {}) :now-ns #(deref now) :sleep-ns #(swap! now + %)}]
-      (with-redefs [udp/send-udp-once (fn [_ _ ^long ms]
-                                       (swap! attempts inc)
-                                       (swap! now + (* ms 1000000))
-                                       nil)]
+      (with-redefs [udp/send-udp-once (fn [_ _ ms _]
+                                       (let [sent @now]
+                                         (swap! attempts inc)
+                                         (swap! now + (* ms 1000000))
+                                         {:sent-ns sent :timeout-ms ms :reply nil}))]
         (let [{:keys [ok? error results]} (request/run-single-request server)]
           (is (false? ok?))
           (is (nil? results))

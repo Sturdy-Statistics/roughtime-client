@@ -53,9 +53,10 @@
   (let [key (sign/gen-ed25519-kp)
         certs (server/mint-new-certificate-map (.getPrivate key))]
     [(:b64 (sign/format-public-key (.getPublic key)))
-     (fn [address packet ^long _timeout]
-       (let [{[reply] :replies} (server/respond {:request-bytes packet :cert-map certs})]
-         {:from address :bytes reply}))]))
+     (fn [address packet timeout _deadline]
+       (let [sent (udp/now-ns)
+             {[reply] :replies} (server/respond {:request-bytes packet :cert-map certs})]
+         {:sent-ns sent :timeout-ms timeout :reply {:from address :bytes reply}}))]))
 
 (deftest signed-cli-exchanges
   ;; Keep real request construction, source checks, decoding and verification.
@@ -66,10 +67,10 @@
 
 (defn- draft-only [send]
   ;; Restrict only the responder, leaving client verification untouched.
-  (fn [addr packet ^long timeout]
+  (fn [addr packet timeout deadline]
     (with-redefs [config/supported-versions [draft]
                   config/supported-versions-set #{draft}]
-      (send addr packet timeout))))
+      (send addr packet timeout deadline))))
 
 (deftest verified-draft-fallback
   (let [[public-key send] (identity-and-responder)
@@ -90,7 +91,7 @@
     ;; Use the draft context on an otherwise valid RFC reply. Exercise
     ;; verification once, without transport retries or a real clock.
     (with-redefs [udp/send-udp (fn [_ packet {:keys [verify-response]}]
-                                 (verify-response (send nil packet 0)))
+                                 (verify-response (:reply (send nil packet 1000 nil))))
                   sig/sign-srep (fn [srep key _] (sign-srep srep key))]
       (let [{:keys [status out err]} (invoke "127.0.0.1:5319" public-key 1)]
         (is (= 1 status))
