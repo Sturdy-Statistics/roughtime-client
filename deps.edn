@@ -6,6 +6,14 @@
  :aliases {:run
            {:main-opts ["-m" "roughtime-client.core"]}
 
+           :local-protocol
+           {:override-deps {com.sturdystats/roughtime-protocol {:local/root "../roughtime-protocol"}}}
+
+           :loopback
+           {:extra-paths ["integration"]
+            :extra-deps {com.sturdystats/roughtime-server {:local/root "../roughtime-server"}}
+            :exec-args {:dirs ["integration"]}}
+
            :interop
            {:extra-paths ["dev"]
             :main-opts ["-m" "roughtime-client.interop"]}

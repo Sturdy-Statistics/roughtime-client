@@ -59,7 +59,7 @@
      :validate #(contains? ecosystem %)}
 
     :version-no
-    {:desc "wire version in decimal or hex (Google 0, typed drafts 14–19 0x8000000c)"
+    {:desc "one wire version in decimal or hex (Google 0)"
      :coerce parse-version
      :alias :V}
 
@@ -91,6 +91,11 @@
   (str "clj -M:run --server-name NAME [overrides]\n"
        "clj -M:run --address HOST:PORT --public-key KEY --version-no VERSION\n"
        "clj -M:run --chain\n\n"
+       "UDP only. Use the server's advertised port and public key.\n"
+       (when (contains? config/supported-versions-set 1)
+         "  RFC 10049 v1     --address HOST:5319 --public-key KEY --version-no 1\n")
+       "  Drafts 14–19     --address HOST:2002 --public-key KEY --version-no 0x8000000c\n"
+       "Check :response-version for the verified version. Fallbacks warn on stderr.\n\n"
        (cli/format-opts (assoc spec :order [:server-name :address :protocol :public-key
                                             :version-no :msg-size :print-request
                                             :print-response :chain :help]))))
@@ -100,7 +105,10 @@
 
 (defn- check-request [{:keys [version-no public-key msg-size]}]
   (when-not (contains? config/supported-versions-set version-no)
-    (throw (ex-info (str "Unsupported --version-no " version-no ". Use a supported wire version.")
+    (throw (ex-info (str "Unsupported --version-no " version-no ". "
+                         (if (= 1 version-no)
+                           "The loaded protocol library does not support RFC 10049 v1."
+                           "Use a supported wire version."))
                     {:version-no version-no})))
   (client/parse-server-key public-key)
   ;; Google has no packet header. Use the default server ceiling for CLI requests.

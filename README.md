@@ -1,6 +1,6 @@
 # roughtime-client (Clojure)
 
-A tiny Clojure CLI client for [Roughtime](https://datatracker.ietf.org/doc/draft-ietf-ntp-roughtime/) servers.
+A UDP-only Clojure CLI client for [Roughtime](https://www.rfc-editor.org/rfc/rfc10049.html) servers.
 It crafts a request, verifies the response, and prints the verified time and skew.
 A failed single request prints a diagnostic to standard error and exits with status 1.
 
@@ -13,7 +13,8 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 Run these commands from the client repository with the Clojure CLI
 (`clj` or `clojure`). The CLI downloads
 [roughtime-protocol 0.3.0](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.3.0)
-from Clojars on first use.
+from Clojars on first use. That release predates RFC v1. See
+[RFC v1 and typed drafts](#rfc-v1-and-typed-drafts) to use the sibling protocol checkout.
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -54,11 +55,66 @@ You can also pass explicit server parameters (no ecosystem lookup):
 clj -M:run :address "roughtime.int08h.com:2002" :public-key "AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE=" :version-no "0x8000000c" :protocol "udp"
 ```
 
+## RFC v1 and typed drafts
+
+Check out the RFC changes in `../roughtime-protocol` alongside this client.
+The `:local-protocol` alias selects that checkout for one command and leaves
+the dependency pin unchanged. Run `clojure -M:local-protocol:run --help`
+to see examples for the loaded library.
+
+Use the server's advertised UDP address and set `KEY` to its trusted Base64
+Ed25519 public key. These examples use [UDP 5319 for RFC v1](https://www.rfc-editor.org/rfc/rfc10049.html#section-12.1)
+and UDP 2002 for a conventional draft endpoint.
+
+```bash
+# RFC 10049 v1
+clojure -M:local-protocol:run --address 127.0.0.1:5319 --public-key "$KEY" \
+  --version-no 1 --print-request --print-response
+
+# Typed drafts 14–19
+clojure -M:local-protocol:run --address 127.0.0.1:2002 --public-key "$KEY" \
+  --version-no 0x8000000c --print-request --print-response
+```
+
+For a single [development server](https://github.com/Sturdy-Statistics/roughtime-server#quick-start)
+using the sibling protocol, use its actual listening port in both commands.
+`--version-no` offers exactly one version. It never changes the destination
+port. When overriding a preset, supply `--address` too if the port differs.
+
+Check the printed request, signed reply and final result together.
+
+| Format | Request `VER` | Signed `SREP.VER` | Result `:response-version` |
+| --- | --- | --- | ---: |
+| RFC v1 | `["1"]` | `"1"` | `1` |
+| Typed draft | `["0x8000000c"]` | `"0x8000000c"` | `2147483660` |
+
+`SREP.VERS` lists the server's supported versions. A draft-only server may
+answer a v1 request with a verified draft fallback. In that case the CLI
+exits successfully, reports `2147483660` in the result and writes
+`Version fallback from 0x00000001 to 0x8000000c` to standard error.
+For an exact v1 check, require `:response-version` to equal `1`.
+Without the two print flags, standard output contains just the result as EDN.
+If verification still fails after retries, the CLI prints no result and exits with status 1.
+
 ## Tests and public probes
 
-Run `clojure -X:test` for the offline suite. Once dependencies are cached,
-the tests need no network access. They use disposable keys to sign and
-verify responses in memory.
+Run `clojure -X:test` with the pinned release or `clojure -X:local-protocol:test`
+with the sibling protocol. Once dependencies are cached, both suites run
+offline. The [signed CLI tests](test/roughtime_client/cli_exchange_test.clj)
+check the printed messages and verified result. The RFC path also covers
+a signed draft fallback and a v1 reply signed with the draft context.
+
+For real UDP exchanges, place both `../roughtime-server` and
+`../roughtime-protocol` alongside the client and run this from the client checkout.
+
+```bash
+clojure -X:local-protocol:test:loopback
+```
+
+The [loopback test](integration/roughtime_client/loopback_test.clj) starts
+the sibling server with a disposable key on OS-assigned ports. It checks
+both versions over `127.0.0.1` and `[::1]`, then shuts down the listeners.
+It requires IPv4 and IPv6 loopback and uses no stored credentials or public servers.
 
 Run `clojure -M:interop` to query the public servers explicitly. The command
 tries each named preset, including the Google variants, and prints a result
@@ -88,7 +144,7 @@ The defaults are
 | `:address`        | `:a`  | string  | —       | `host:port` or `[IPv6]:port` with a port from 1 to 65535. |
 | `:protocol`       | `:p`  | string  | `udp`   | UDP only, case-insensitive. |
 | `:public-key`     | `:k`  | base64  | —       | Server’s 32-byte Ed25519 public key encoded in Base64. |
-| `:version-no`     | `:V`  | string  | —       | Supported wire version in decimal or hexadecimal. |
+| `:version-no`     | `:V`  | string  | —       | One wire version in decimal or hexadecimal, e.g. `1` for RFC v1 with the sibling protocol. |
 | `:msg-size`       | `:n`  | long    | `1024`  | Padded message size in bytes, excluding the IETF header. |
 | `:print-request`  | —     | boolean | `false` | Pretty print the serialized request map/frame.                    |
 | `:print-response` | —     | boolean | `false` | Pretty print the server response (CERT, SREP, PATH, etc.).        |
@@ -112,9 +168,9 @@ clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
 You can also override `:public-key` and `:version-no`. Without a preset,
 supply `:address`, `:public-key` and `:version-no` together.
 
-Use `0` for Google or `0x8000000c` (`2147483660`) for the typed format
-used by drafts 14–19. The CLI rejects `12` and any other wire number
-outside the protocol library's supported list.
+Use `0` for Google, `1` for RFC v1 and `0x8000000c` (`2147483660`) for the
+typed format used by drafts 14–19. Draft 01 uses `0x80000001`. The CLI rejects
+`12` and any other wire number outside the loaded library's supported list.
 
 **Untyped drafts 12 and 13 are unsupported.** They share the same wire
 ID as drafts 14–19. A missing `TYPE` could indicate either an older reply
@@ -122,8 +178,8 @@ or a malformed typed reply. For this ID the client sends `TYPE=0` and
 requires `TYPE=1` in the response.
 
 The final message size must be a multiple of four. The CLI accepts
-1024–2048 bytes for Google and 1012–2048 for IETF drafts. The latter add
-a 12-byte header to the UDP payload. The 2048-byte ceiling matches the
+1024–2048 bytes for Google and 1012–2048 for IETF drafts and RFC v1.
+All supported IETF versions add a 12-byte header to the UDP payload. The 2048-byte ceiling matches the
 server's default maximum. Changing a preset's version also changes the
 size check. For example, switching Cloudflare to Google requires an explicit
 `:msg-size 1024` or larger.
@@ -142,8 +198,9 @@ The sibling protocol checkout on `codex/roughtime-rfc10049` adds
 [RFC 10049 §5 backoff](https://www.rfc-editor.org/rfc/rfc10049.html#section-5).
 It allows up to three attempts per query. The minimum retry interval starts
 at one second and grows by a factor of 1.5 after each subsequent failure,
-up to 24 hours. The client remembers failures for each peer across queries
-in the same process. Only a verified reply resets the interval.
+up to 24 hours. The client remembers failures by public key across queries,
+ports and versions in the same process. Only a verified reply resets the interval.
+Each new CLI process starts with an empty history.
 
 ### Future CLI work
 
@@ -229,8 +286,8 @@ alongside the exchange so the link can be checked later.
 
 The interval for each verified reply is `:midp-micros` plus or minus
 `:radi-micros`. Both are in microseconds. Google uses Unix microseconds,
-drafts 00–07 encode the midpoint as a Modified Julian Date, and draft 08
-onward uses Unix seconds. The protocol converts all three formats before
+drafts 00–07 encode the midpoint as a Modified Julian Date, and drafts 08
+onward and RFC v1 use Unix seconds. The protocol converts all three formats before
 the client compares intervals.
 
 The table shows each reply's `:response-version` in hexadecimal. A fallback

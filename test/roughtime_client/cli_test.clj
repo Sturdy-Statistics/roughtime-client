@@ -126,6 +126,24 @@
   (doseq [version ["not-hex" "0xffffffffffffffffffffffff" "0x"]]
     (rejected ["-s" "int08h" "-V" version] #"invalid value for --version-no")))
 
+(deftest typed-version-examples-match-the-loaded-protocol
+  (let [{:keys [out calls]} (invoke ["--help"])]
+    (is (empty? calls))
+    (is (re-find #"HOST:2002 .*--version-no 0x8000000c" out))
+    (if (some #{1} supported-versions)
+      (do
+        (is (re-find #"RFC 10049 v1" out))
+        (is (re-find #"HOST:5319 .*--version-no 1\b" out))
+        (let [server (selected-server "--server-name" "SturdyStatistics"
+                                      "--version-no" "1" "--address" "[::1]:5319")]
+          (is (= 1 (:version-no server)))
+          (is (= (:public-key (ecosystem "SturdyStatistics")) (:public-key server)))
+          (is (= [{:protocol "udp" :address "[::1]:5319"}] (:addresses server)))))
+      (do
+        (is (not (re-find #"HOST:5319" out)))
+        (rejected ["--server-name" "SturdyStatistics" "--version-no" "1"]
+                  #"Unsupported --version-no 1.*RFC 10049")))))
+
 (deftest raw-public-keys
   (doseq [key ["not base64!" "" "AA==" (u/bytes->b64 (byte-array 31)) (u/bytes->b64 (byte-array 33))]]
     (rejected [":server-name" "int08h" ":public-key" key] #"public-key.*32 bytes"))
