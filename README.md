@@ -10,10 +10,10 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-Run these commands from the client checkout with the Clojure CLI
-(`clj` or `clojure`). On first use, the CLI downloads
-[roughtime-protocol 0.4.0](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.4.0)
-from Clojars. The client runs from this checkout alone.
+The ecosystem branch uses the [protocol checkout](https://github.com/Sturdy-Statistics/roughtime-protocol)
+at `../roughtime-protocol`. Check out `codex/roughtime-ecosystem` in both
+repositories. Run these commands from the client checkout with the Clojure
+CLI (`clj` or `clojure`).
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -99,8 +99,8 @@ The [signed CLI tests](test/roughtime_client/cli_exchange_test.clj)
 check the printed messages and verified result. The RFC path also covers
 a signed draft fallback and a v1 reply signed with the draft context.
 
-For the optional UDP test, check out the [server](https://github.com/Sturdy-Statistics/roughtime-server)
-at `../roughtime-server` with protocol 0.4.0 and run this from the client checkout.
+For the optional UDP test, also check out the [server](https://github.com/Sturdy-Statistics/roughtime-server)
+at `../roughtime-server` (tested with `v0.4.0`) and run this from the client checkout.
 
 ```bash
 clojure -X:test:loopback
@@ -149,9 +149,7 @@ The defaults are
 ### Selection logic
 
 Explicit options take precedence over the named server's settings. The
-client fills in any remaining values from the defaults above. For example,
-Cloudflare uses a 1012-byte message unless you supply `:msg-size`, even
-when the size you specify is the global default of 1024.
+client fills in any remaining values from the defaults above.
 
 To query a local instance with the same public key and wire version as
 the SturdyStatistics preset, override just the destination.
@@ -174,10 +172,9 @@ requires `TYPE=1` in the response.
 
 The final message size must be a multiple of four. The CLI accepts
 1024–2048 bytes for Google and 1012–2048 for IETF drafts and RFC v1.
-All supported IETF versions add a 12-byte header to the UDP payload. The 2048-byte ceiling matches the
-server's default maximum. Changing a preset's version also changes the
-size check. For example, switching Cloudflare to Google requires an explicit
-`:msg-size 1024` or larger.
+All supported IETF versions add a 12-byte header to the UDP payload.
+The 2048-byte ceiling matches the server's default maximum. If you override
+a preset's version, the client checks the message size against that version.
 
 The client accepts DNS names and IPv4 addresses. IPv6 literals require
 brackets, for example `"[::1]:2002"`.
@@ -202,16 +199,24 @@ malformed arguments still fail before any query.
 
 ## Built-in ecosystem
 
+**Cloudflare migration.** Replace `--server-name Cloudflare` with
+`--server-name Cloudflare-goog`. The client rejects the retired draft name
+before sending a request. The Google preset uses the same public key and
+UDP endpoint. The draft 08 and 11 replies we received omitted the required
+nonce echo. Draft 11 replies also reported a one-second radius instead of
+the required minimum of three seconds.
+See the [protocol notes](https://github.com/Sturdy-Statistics/roughtime-protocol#cloudflare-preset).
+
 These five presets are used by the default chain. Run `clj -M:run --help`
 to see the additional Google variants.
 
 ```clojure
 {
- "Cloudflare"
- {:name "Cloudflare-Roughtime-2"
-  :version "IETF-Roughtime"
-  :version-no 0x8000000b
-  :msg-size 1012
+ "Cloudflare-goog"
+ {:name "Cloudflare-Roughtime"
+  :version "Google-Roughtime"
+  :version-no 0
+  :msg-size 1024
   :public-key "0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg="
   :addresses [{:protocol "udp" :address "roughtime.cloudflare.com:2003"}]}
 
@@ -269,7 +274,7 @@ requests. The sixth request depends on the fifth reply. A conflict can
 span both passes even when each pass looks consistent in isolation.
 
 The first request uses a random nonce. Each subsequent request uses
-SHA-512 over the previous verified response packet (including its header)
+SHA-512 over the previous verified response packet (including any header)
 followed by 32 fresh random bytes. The client takes the first 32 digest
 bytes for modern versions and all 64 for legacy versions that require
 longer nonces. Each subsequent entry retains its random bytes as `:rand`
@@ -343,13 +348,13 @@ Example output showing the first five rows of a successful chain
 ```
 Signed timestamps are consistent with query order.
 
-|                  :name |                                  :public-key | :response-version | :lower-limit | :upper-limit | :expires-in |
-|------------------------+----------------------------------------------+-------------------+--------------+--------------+-------------|
-|       int08h-Roughtime | AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE= |        0x8000000c |           -5 |            5 |           ∞ |
-| Cloudflare-Roughtime-2 | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |        0x8000000b |           -1 |            1 |     13h 12m |
-|      Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |        0x8000000c |          -10 |           10 |      1d 11h |
-|           roughtime.se | S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI= |        0x8000000c |           -1 |            1 |      14d 2h |
-|        time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |        0x8000000c |           -1 |            1 |      2y 5mo |
+|                :name |                                  :public-key | :response-version | :lower-limit | :upper-limit | :expires-in |
+|----------------------+----------------------------------------------+-------------------+--------------+--------------+-------------|
+| Cloudflare-Roughtime | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |        0x00000000 |       -0.971 |        1.029 |     19h 43m |
+|     int08h-Roughtime | AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE= |        0x8000000c |           -5 |            5 |           ∞ |
+|         roughtime.se | S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI= |        0x8000000c |           -1 |            1 |      1mo 4d |
+|    Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |        0x8000000c |          -10 |           10 |      7d 23h |
+|      time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |        0x8000000c |           -3 |            3 |     10h 43m |
 ```
 
 ## Examples

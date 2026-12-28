@@ -274,9 +274,10 @@
 (deftest default-chain-repeats-one-shuffle
   (let [key (sign/gen-ed25519-kp)
         pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
-        names ["int08h" "Cloudflare" "SturdyStatistics" "roughtime.se" "TXRyan"]
-        servers (zipmap names (map #(hash-map :name % :public-key pub
-                                               :version-no 0x8000000c :msg-size 1024) names))
+        names ["int08h" "Cloudflare-goog" "SturdyStatistics" "roughtime.se" "TXRyan"]
+        ;; Use the real preset versions and sizes with a disposable signing key.
+        servers (into {} (for [[alias server] config/ecosystem]
+                           [alias (assoc server :name alias :public-key pub)]))
         shuffles (atom 0)
         calls (atom [])
         ;; Both passes are internally consistent. Only replies 5 and 6 conflict.
@@ -300,6 +301,9 @@
         (is (= [[4 5]] (mapv (juxt :earlier-index :later-index) conflicts)))
         (when (= 10 (count chain))
           (is (= 32 (count (get-in chain [0 :exchange :request "NONC"]))))
+          ;; Cloudflare is fourth in each reversed pass.
+          (doseq [i [3 8]]
+            (is (= 64 (count (get-in chain [i :exchange :request "NONC"])))))
           (let [fresh (:rand (chain 5))]
             (is (= 32 (count fresh)))
             (is (= (link-nonce chain 5 32 fresh)

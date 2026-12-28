@@ -6,6 +6,7 @@
             [roughtime-protocol.util :as u]))
 
 (def ^:private public-key (:public-key (ecosystem "int08h")))
+(def ^:private short-draft (assoc (ecosystem "SturdyStatistics") :msg-size 1012))
 
 (defn- selected-server [& args]
   ;; Capture the final argument at the request boundary. Never send a packet.
@@ -18,24 +19,23 @@
     @selected))
 
 (deftest named-server-precedence
-  (let [cloudflare (ecosystem "Cloudflare")]
+  (with-redefs [ecosystem {"short" short-draft}]
     (testing "Preset values survive when the option is absent"
-      (is (= cloudflare (selected-server ":server-name" "Cloudflare")))
-      (is (= 1012 (:msg-size cloudflare))))
+      (is (= short-draft (selected-server ":server-name" "short"))))
     (testing "Explicit global default overrides a different preset value"
-      (is (= (assoc cloudflare :msg-size 1024)
-             (selected-server "-s" "Cloudflare" "-n" "1024"))))
+      (is (= (assoc short-draft :msg-size 1024)
+             (selected-server "-s" "short" "-n" "1024"))))
     (testing "A loopback override keeps the preset identity"
-      (is (= (assoc cloudflare :addresses [{:protocol "udp" :address "127.0.0.1:2002"}])
-             (selected-server ":s" "Cloudflare" ":a" "127.0.0.1:2002"))))
+      (is (= (assoc short-draft :addresses [{:protocol "udp" :address "127.0.0.1:2002"}])
+             (selected-server ":s" "short" ":a" "127.0.0.1:2002"))))
     (testing "Apply all explicit fields together"
-      (let [server (selected-server "--server-name" "Cloudflare"
+      (let [server (selected-server "--server-name" "short"
                                     "--protocol" "UDP" "--address" "localhost:8123"
-                                    "--version-no" "0x8000000c" "--public-key" public-key
+                                    "--version-no" "1" "--public-key" public-key
                                     "--msg-size" "1536")]
         (is (= [{:protocol "udp" :address "localhost:8123"}] (:addresses server)))
         (is (= public-key (:public-key server)))
-        (is (= 0x8000000c (:version-no server)))
+        (is (= 1 (:version-no server)))
         (is (= 1536 (:msg-size server)))))))
 
 (deftest manual-server-defaults
@@ -65,8 +65,14 @@
       (is (empty? out))
       (is (re-find diagnostic err)))))
 
+(deftest cloudflare-google-only
+  (rejected ["-s" "Cloudflare"] #"server-name")
+  (is (= 0 (:version-no (selected-server "-s" "Cloudflare-goog"))))
+  (let [help (:out (invoke ["--help"]))]
+    (is (= ["Cloudflare-goog"] (re-seq #"Cloudflare[\w-]*" help)))))
+
 (deftest udp-only
-  (doseq [args [[":server-name" "Cloudflare" ":protocol" "tcp"]
+  (doseq [args [[":server-name" "Cloudflare-goog" ":protocol" "tcp"]
                 ["-s" "int08h" "-p" "TCP"]
                 [":protocol" "tcp" ":public-key" public-key
                  ":address" "127.0.0.1:2002" ":version-no" "0"]
@@ -113,7 +119,7 @@
   (rejected ["--chain=--chain"] #"--chain")
   (rejected ["--chain=true=no"] #"Unexpected argument")
   (rejected ["-s" "int08h" "--msg-size=1024=ignored"] #"--msg-size")
-  (let [server (selected-server "--server-name=Cloudflare" "--msg-size=1536"
+  (let [server (selected-server "--server-name=Cloudflare-goog" "--msg-size=1536"
                                 (str "--public-key=" public-key))]
     (is (= 1536 (:msg-size server)))
     (is (= public-key (:public-key server)))))
@@ -150,9 +156,11 @@
 (deftest message-size-follows-effective-version
   (doseq [[v size] [["0" "1024"] ["0" "2048"] ["0x8000000c" "1012"] ["0x8000000c" "2048"]]]
     (is (= (parse-long size)
-           (:msg-size (selected-server "-s" "Cloudflare" "-V" v "-n" size)))))
+           (:msg-size (selected-server "-s" "Cloudflare-goog" "-V" v "-n" size)))))
   (testing "A Google override inherits the 1012-byte preset unless a size is supplied"
-    (rejected ["-s" "Cloudflare" "-V" "0"] #"msg-size.*1024"))
+    (with-redefs [ecosystem {"short" short-draft}]
+      (rejected ["-s" "short" "-V" "0"] #"msg-size.*1024")
+      (is (= 1024 (:msg-size (selected-server "-s" "short" "-V" "0" "-n" "1024"))))))
   (doseq [size ["0" "-4" "1008" "1013" "2052" "999999999" "bad" "1024.0"]]
     (rejected ["-s" "int08h" "-n" size] #"msg-size")))
 
