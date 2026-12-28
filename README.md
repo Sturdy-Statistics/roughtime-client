@@ -10,10 +10,10 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-The ecosystem branch uses the [protocol checkout](https://github.com/Sturdy-Statistics/roughtime-protocol)
-at `../roughtime-protocol`. Check out `codex/roughtime-ecosystem` in both
-repositories. Run these commands from the client checkout with the Clojure
-CLI (`clj` or `clojure`).
+Run these commands from the client checkout with the Clojure CLI
+(`clj` or `clojure`). On first use, the CLI downloads
+[roughtime-protocol 0.4.1](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.4.1)
+from Clojars. The client runs from this checkout alone.
 
 ```bash
 # Query a named server from the built-in ecosystem:
