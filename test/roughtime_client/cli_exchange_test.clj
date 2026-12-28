@@ -62,8 +62,7 @@
   (let [[public-key send] (identity-and-responder)]
     (with-redefs [udp/send-udp-once send]
       (check-exchange "127.0.0.1:2002" public-key draft draft)
-      (when (contains? config/supported-versions-set 1)
-        (check-exchange "127.0.0.1:5319" public-key 1 1)))))
+      (check-exchange "127.0.0.1:5319" public-key 1 1))))
 
 (defn- draft-only [send]
   ;; Restrict only the responder, leaving client verification untouched.
@@ -72,31 +71,29 @@
                   config/supported-versions-set #{draft}]
       (send addr packet timeout))))
 
-;; The published 0.3.0 library rejects v1 during parsing (see cli-test).
-(when (contains? config/supported-versions-set 1)
-  (deftest verified-draft-fallback
-    (let [[public-key send] (identity-and-responder)
-          address "127.0.0.1:5319"
-          peer {:version-no 1 :public-key public-key
-                :addresses [{:protocol "udp" :address address}]}]
-      (with-redefs [udp/send-udp-once (draft-only send)
-                    config/ecosystem {"local" peer}]
-        (testing "A v1-only offer reaches a draft-only server"
-          (check-exchange address public-key 1 draft))
-        (testing "A preset probe requires an exact match even when the CLI permits fallback"
-          (let [output (with-out-str (is (false? (#'interop/probe! "local"))))]
-            (is (str/includes? output "FAIL local Version fallback from 0x00000001 to 0x8000000c")))))))
+(deftest verified-draft-fallback
+  (let [[public-key send] (identity-and-responder)
+        address "127.0.0.1:5319"
+        peer {:version-no 1 :public-key public-key
+              :addresses [{:protocol "udp" :address address}]}]
+    (with-redefs [udp/send-udp-once (draft-only send)
+                  config/ecosystem {"local" peer}]
+      (testing "A v1-only offer reaches a draft-only server"
+        (check-exchange address public-key 1 draft))
+      (testing "A preset probe requires an exact match even when the CLI permits fallback"
+        (let [output (with-out-str (is (false? (#'interop/probe! "local"))))]
+          (is (str/includes? output "FAIL local Version fallback from 0x00000001 to 0x8000000c")))))))
 
-  (deftest invalid-rfc-response-is-never-printed
-    (let [[public-key send] (identity-and-responder)
-          sign-srep sig/sign-srep]
-      ;; Use the draft context on an otherwise valid RFC reply. Exercise
-      ;; verification once, without transport retries or a real clock.
-      (with-redefs [udp/send-udp (fn [_ packet {:keys [verify-response]}]
-                                   (verify-response (send nil packet 0)))
-                    sig/sign-srep (fn [srep key _] (sign-srep srep key))]
-        (let [{:keys [status out err]} (invoke "127.0.0.1:5319" public-key 1)]
-          (is (= 1 status))
-          (is (empty? out))
-          (is (str/includes? err "Invalid exchange signature"))
-          (is (not (str/includes? err "Version fallback"))))))))
+(deftest invalid-rfc-response-is-never-printed
+  (let [[public-key send] (identity-and-responder)
+        sign-srep sig/sign-srep]
+    ;; Use the draft context on an otherwise valid RFC reply. Exercise
+    ;; verification once, without transport retries or a real clock.
+    (with-redefs [udp/send-udp (fn [_ packet {:keys [verify-response]}]
+                                 (verify-response (send nil packet 0)))
+                  sig/sign-srep (fn [srep key _] (sign-srep srep key))]
+      (let [{:keys [status out err]} (invoke "127.0.0.1:5319" public-key 1)]
+        (is (= 1 status))
+        (is (empty? out))
+        (is (str/includes? err "Invalid exchange signature"))
+        (is (not (str/includes? err "Version fallback")))))))

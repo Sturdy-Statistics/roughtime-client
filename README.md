@@ -10,11 +10,11 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-Run these commands from the client repository with the Clojure CLI
-(`clj` or `clojure`). The CLI downloads
-[roughtime-protocol 0.3.0](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.3.0)
-from Clojars on first use. That release predates RFC v1. See
-[RFC v1 and typed drafts](#rfc-v1-and-typed-drafts) to use the sibling protocol checkout.
+Until protocol 0.4.0 is published, this branch uses the
+[protocol checkout](https://github.com/Sturdy-Statistics/roughtime-protocol)
+at `../roughtime-protocol`. Check out `codex/roughtime-rfc10049` in both
+repositories. Run these commands from the client repository with the
+Clojure CLI (`clj` or `clojure`).
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -57,10 +57,7 @@ clj -M:run :address "roughtime.int08h.com:2002" :public-key "AW5uAoTSTDfG5NfY1bT
 
 ## RFC v1 and typed drafts
 
-Check out the RFC changes in `../roughtime-protocol` alongside this client.
-The `:local-protocol` alias selects that checkout for one command and leaves
-the dependency pin unchanged. Run `clojure -M:local-protocol:run --help`
-to see examples for the loaded library.
+Run `clojure -M:run --help` to see examples for both wire versions.
 
 Use the server's advertised UDP address and set `KEY` to its trusted Base64
 Ed25519 public key. These examples use [UDP 5319 for RFC v1](https://www.rfc-editor.org/rfc/rfc10049.html#section-12.1)
@@ -68,16 +65,16 @@ and UDP 2002 for a conventional draft endpoint.
 
 ```bash
 # RFC 10049 v1
-clojure -M:local-protocol:run --address 127.0.0.1:5319 --public-key "$KEY" \
+clojure -M:run --address 127.0.0.1:5319 --public-key "$KEY" \
   --version-no 1 --print-request --print-response
 
 # Typed drafts 14–19
-clojure -M:local-protocol:run --address 127.0.0.1:2002 --public-key "$KEY" \
+clojure -M:run --address 127.0.0.1:2002 --public-key "$KEY" \
   --version-no 0x8000000c --print-request --print-response
 ```
 
-For a single [development server](https://github.com/Sturdy-Statistics/roughtime-server#quick-start)
-using the sibling protocol, use its actual listening port in both commands.
+For a single [development server](https://github.com/Sturdy-Statistics/roughtime-server#quick-start),
+use its actual listening port in both commands.
 `--version-no` offers exactly one version. It never changes the destination
 port. When overriding a preset, supply `--address` too if the port differs.
 
@@ -98,9 +95,8 @@ If verification still fails after retries, the CLI prints no result and exits wi
 
 ## Tests and public probes
 
-Run `clojure -X:test` with the pinned release or `clojure -X:local-protocol:test`
-with the sibling protocol. Once dependencies are cached, both suites run
-offline. The [signed CLI tests](test/roughtime_client/cli_exchange_test.clj)
+Run `clojure -X:test` for the offline suite once dependencies are cached.
+The [signed CLI tests](test/roughtime_client/cli_exchange_test.clj)
 check the printed messages and verified result. The RFC path also covers
 a signed draft fallback and a v1 reply signed with the draft context.
 
@@ -108,7 +104,7 @@ For real UDP exchanges, place both `../roughtime-server` and
 `../roughtime-protocol` alongside the client and run this from the client checkout.
 
 ```bash
-clojure -X:local-protocol:test:loopback
+clojure -X:test:loopback
 ```
 
 The [loopback test](integration/roughtime_client/loopback_test.clj) starts
@@ -144,7 +140,7 @@ The defaults are
 | `:address`        | `:a`  | string  | —       | `host:port` or `[IPv6]:port` with a port from 1 to 65535. |
 | `:protocol`       | `:p`  | string  | `udp`   | UDP only, case-insensitive. |
 | `:public-key`     | `:k`  | base64  | —       | Server’s 32-byte Ed25519 public key encoded in Base64. |
-| `:version-no`     | `:V`  | string  | —       | One wire version in decimal or hexadecimal, e.g. `1` for RFC v1 with the sibling protocol. |
+| `:version-no`     | `:V`  | string  | —       | One wire version in decimal or hexadecimal, e.g. `1` for RFC v1. |
 | `:msg-size`       | `:n`  | long    | `1024`  | Padded message size in bytes, excluding the IETF header. |
 | `:print-request`  | —     | boolean | `false` | Pretty print the serialized request map/frame.                    |
 | `:print-response` | —     | boolean | `false` | Pretty print the server response (CERT, SREP, PATH, etc.).        |
@@ -190,13 +186,9 @@ brackets, for example `"[::1]:2002"`.
 ### UDP retries
 
 The client uses UDP only. A timeout never triggers a TCP connection.
-The pinned protocol 0.3.0 allows three attempts with a fixed one-second
-receive timeout. It returns the first reply from the expected address
-to the client for verification.
-
-The sibling protocol checkout on `codex/roughtime-rfc10049` adds
-[RFC 10049 §5 backoff](https://www.rfc-editor.org/rfc/rfc10049.html#section-5).
-It allows up to three attempts per query. The minimum retry interval starts
+The protocol verifies each response and allows up to three attempts per
+query with [RFC 10049 §5 backoff](https://www.rfc-editor.org/rfc/rfc10049.html#section-5).
+The minimum retry interval starts
 at one second and grows by a factor of 1.5 after each subsequent failure,
 up to 24 hours. The client remembers failures by public key across queries,
 ports and versions in the same process. Only a verified reply resets the interval.
@@ -334,12 +326,12 @@ retains the `:failed-server` map and the original exception in `:error`.
 Each chain exchange has a three-second limit. A monotonic clock measures
 the time from request construction through DNS, all retries and waits,
 and decoding of the final reply. The final signature check is excluded.
-The sibling protocol also uses this limit to decide whether it can retry.
-With either protocol, a verified reply arriving after the limit stops the
+The protocol uses this limit to decide whether it can retry.
+A verified reply arriving after the limit stops the
 chain with `:failed` (exit 1). The client keeps it in `:delayed-entry`
 and checks it against every earlier reply for contradictions. The CLI
-reports the delay, any fallback notice and any conflicts on standard error. Only accepted
-replies appear in `:chain` and the table.
+reports the delay, any fallback notice and any conflicts on standard error.
+Only accepted replies appear in `:chain` and the table.
 
 Each conflict has a positive `:gap-micros` and zero-based `:earlier-index`
 and `:later-index` into `(chain/verified-replies result)`. This vector

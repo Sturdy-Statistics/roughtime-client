@@ -1,6 +1,6 @@
 (ns roughtime-client.request
   (:require
-   [roughtime-protocol.client :refer [make-request validate-response process-time]])
+   [roughtime-protocol.client :refer [make-request process-time]])
   (:import
    (clojure.lang ExceptionInfo)
    (java.io IOException)))
@@ -21,17 +21,9 @@
   An optional :max-elapsed-ns limits retries across the whole exchange."
   [server-map & {:keys [nonce max-elapsed-ns]}]
   (try
-    (let [opts (cond-> {}
-                 nonce (assoc :nonce nonce)
-                 max-elapsed-ns (assoc :max-elapsed-ns max-elapsed-ns))
-          start (System/nanoTime)
-          exchange (make-request server-map opts)
-          ;; The pinned 0.3.0 protocol leaves timing and verification to us.
-          elapsed (or (:elapsed-ns exchange) (unchecked-subtract (System/nanoTime) start))]
-      (when-not (validate-response exchange)
-        (throw (ex-info "Response verification failed" {})))
+    (let [exchange (make-request server-map {:nonce nonce :max-elapsed-ns max-elapsed-ns})]
       {:ok? true
-       :elapsed-ns elapsed
+       :elapsed-ns (:elapsed-ns exchange)
        :exchange exchange
        :results (process-time exchange)})
     (catch ExceptionInfo ex {:ok? false :error ex})

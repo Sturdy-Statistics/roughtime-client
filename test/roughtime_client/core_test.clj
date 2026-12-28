@@ -25,14 +25,19 @@
   ;; and verification. Only the trip across the network is replaced.
   (let [cert (server/mint-new-certificate-map (.getPrivate key))
         respond (or respond server/respond)]
-    (fn [_ packet {:keys [verify-response] :or {verify-response identity}}]
+    (fn [_ packet {:keys [verify-response]}]
       (let [result (respond {:request-bytes packet :cert-map cert})]
         (verify-response {:bytes (first (:replies result))})))))
 
 (deftest verified-response
-  (let [key (sign/gen-ed25519-kp)]
-    (with-redefs [udp/send-udp (signed-transport key)]
-      (doseq [[version length] [[0 64] [0x80000008 32] [0x8000000c 32]]]
+  (let [key (sign/gen-ed25519-kp)
+        verify protocol/validate-response
+        verified (atom [])]
+    (with-redefs [udp/send-udp (signed-transport key)
+                  protocol/validate-response (fn [exchange]
+                                               (swap! verified conj (get-in exchange [:server-map :version-no]))
+                                               (verify exchange))]
+      (doseq [[version length] [[0 64] [0x80000008 32] [0x8000000c 32] [1 32]]]
         (testing (str "version " version)
           (let [server (local-server key version)
                 nonce (byte-array (range length))
@@ -42,15 +47,11 @@
             (is (= version (:response-version results)))
             (is (u/bytes= nonce (get-in exchange [:request "NONC"])))
             (is (integer? (:midp results)))
-            (is (= (- (:local-time results) (:midp results)) (:skew results)))))))))
-
-;; Offer RFC v1 to a peer that only speaks Google and the typed draft.
-;; The pinned 0.3.0 client predates v1 and uses the original draft-05 fixture.
-(def ^:private fallback-offer
-  (if (contains? config/supported-versions-set 1) 1 0x80000005))
+            (is (= (- (:local-time results) (:midp results)) (:skew results))))))
+      (is (= [0 0x80000008 0x8000000c 1] @verified) "Verify each signed reply exactly once"))))
 
 (def ^:private fallback-warning
-  (format "Version fallback from 0x%08x to 0x8000000c" fallback-offer))
+  "Version fallback from 0x00000001 to 0x8000000c")
 
 (defn- legacy-respond [request]
   (with-redefs [config/supported-versions [0 0x8000000c]
@@ -59,14 +60,14 @@
 
 (deftest signed-version-fallback
   (let [key (sign/gen-ed25519-kp)
-        server (local-server key fallback-offer)
+        server (local-server key 1)
         out (java.io.StringWriter.)
         err (java.io.StringWriter.)]
     (with-redefs [udp/send-udp (signed-transport key legacy-respond)]
       (let [reply (request/run-single-request server)]
         (is (:ok? reply))
-        (is (= fallback-offer (get-in reply [:exchange :server-map :version-no])))
-        (is (= [fallback-offer] (get-in reply [:exchange :request "VER"])))
+        (is (= 1 (get-in reply [:exchange :server-map :version-no])))
+        (is (= [1] (get-in reply [:exchange :request "VER"])))
         (is (= 0x8000000c (get-in reply [:results :response-version])))
         (is (re-find #"0x8000000c" (with-out-str (#'chain/print-chain [reply]))))
         (let [warnings (java.io.StringWriter.)]
@@ -81,7 +82,7 @@
   (let [key (sign/gen-ed25519-kp)]
     (with-redefs [udp/send-udp (signed-transport key legacy-respond)
                   config/ecosystem {"match" (local-server key 0x8000000c)
-                                    "fallback" (local-server key fallback-offer)
+                                    "fallback" (local-server key 1)
                                     "bad-key" (local-server (sign/gen-ed25519-kp) 0)}]
       (doseq [[name pass? diagnostic]
               [["match" true "PASS match"]
@@ -104,13 +105,10 @@
 (deftest exhausted-retries
   (let [server (local-server (sign/gen-ed25519-kp) 0x8000000c)
         attempts (atom 0)
-        now (atom 0)
-        ;; 0.3.0 does not have a retry clock.
-        clock (when-let [ctx (ns-resolve 'roughtime-protocol.client-udp '*retry-context*)]
-                {ctx {:peers (atom {}) :now-ns #(deref now) :sleep-ns #(swap! now + %)}})]
+        now (atom 0)]
     ;; The transport returns nil on a receive timeout. Run the real retry
     ;; policy against a numeric loopback address without opening a socket.
-    (with-bindings (or clock {})
+    (binding [udp/*retry-context* {:peers (atom {}) :now-ns #(deref now) :sleep-ns #(swap! now + %)}]
       (with-redefs [udp/send-udp-once (fn [_ _ ^long ms]
                                        (swap! attempts inc)
                                        (swap! now + (* ms 1000000))
@@ -170,8 +168,7 @@
                            "SREP" {"MIDP" (+ (* 40587 day) 86399999999) "RADI" 10}
                            "CERT" {"DELE" {"MINT" (* 40587 day)
                                            "MAXT" (+ (* 40588 day) 1000000)}}}}]
-    (with-redefs [protocol/make-request (constantly exchange)
-                  protocol/validate-response (constantly :ok)]
+    (with-redefs [protocol/make-request (constantly exchange)]
       (let [reply (request/run-single-request {})
             result (:results reply)]
         (is (= [86399999999 10] ((juxt :midp-micros :radi-micros) result)))

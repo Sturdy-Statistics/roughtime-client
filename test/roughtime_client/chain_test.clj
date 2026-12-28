@@ -46,7 +46,7 @@
     (.update md ^bytes packet)
     (take length (.digest md ^bytes fresh))))
 
-(defn- signed-reply [cert packet {:keys [verify-response] :or {verify-response identity}}]
+(defn- signed-reply [cert packet {:keys [verify-response]}]
   (verify-response {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))}))
 
 (deftest reconstruct-signed-links
@@ -176,25 +176,22 @@
   ;; With a ten-second radius, B overlaps both A and C. Only A and C conflict.
   (let [key (sign/gen-ed25519-kp)
         pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
-        version (if (contains? config/supported-versions-set 1) 1 0x8000000c)
-        servers (mapv #(hash-map :name % :public-key pub :version-no version)
+        servers (mapv #(hash-map :name % :public-key pub :version-no 1)
                       ["Alpha" "Bravo" "Charlie" "Delta"])
         calls (atom [])
         now (atom 1700000000)
-        make-request protocol/make-request]
+        elapsed (atom 0)]
     (with-redefs [u/now-seconds (fn ^long [] @now)
                   u/now-micros (fn ^long [] (* 1000000 @now))]
       (let [cert (server/mint-new-certificate-map (.getPrivate key))
             send (fn [{:keys [name]} packet opts]
                    (swap! calls conj name)
                    (reset! now (+ 1700000000 ({"Alpha" 30 "Bravo" 15 "Charlie" 0} name)))
+                   (swap! elapsed + (if (= name "Charlie") 3000000001 1))
                    (signed-reply cert packet opts))
-            result (with-redefs [udp/send-udp send
-                                 protocol/make-request
-                                 (fn [server opts]
-                                   (assoc (make-request server opts) :elapsed-ns
-                                          (if (= "Charlie" (:name server)) 3000000001 1)))]
-                     (chain/run-chained-request servers nil))
+            result (binding [udp/*retry-context* (assoc udp/*retry-context* :now-ns #(deref elapsed))]
+                     (with-redefs [udp/send-udp send]
+                       (chain/run-chained-request servers nil)))
             out (java.io.StringWriter.)
             err (java.io.StringWriter.)]
         (is (= ["Alpha" "Bravo" "Charlie"] @calls))
@@ -226,21 +223,17 @@
 
 (deftest chain-retry-budget
   (let [[a b] endpoints
-        calls (atom [])
-        verified (atom [])]
+        calls (atom [])]
     (with-redefs [protocol/make-request
                   (fn [server opts]
                     (swap! calls conj [server (:max-elapsed-ns opts)])
                     {:server-map server
                      :resp-bytes {:bytes (byte-array 32)}
                      :elapsed-ns (if (= server a) 3000000000 3000000001)})
-                  protocol/validate-response
-                  (fn [exchange] (swap! verified conj (:server-map exchange)) :ok)
                   protocol/process-time (constantly {:midp-micros 10 :radi-micros 1})]
       (is (:ok? (request/run-single-request a)))
       (let [result (chain/run-chained-request endpoints nil)]
         (is (= [[a nil] [a 3000000000] [b 3000000000]] @calls))
-        (is (= [a a b] @verified) "Timing information never replaces verification")
         (is (= :failed (:status result)))
         (is (= [3000000000] (mapv :elapsed-ns (:chain result))))
         (is (= 3000000001 (get-in result [:delayed-entry :elapsed-ns])))))))
