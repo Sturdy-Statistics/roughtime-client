@@ -23,8 +23,9 @@
   ;; Exercise the protocol's real packet construction, signing, decoding
   ;; and verification. Only the trip across the network is replaced.
   (let [cert (server/mint-new-certificate-map (.getPrivate key))]
-    (fn [_ packet _]
-      {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))})))
+    (fn [_ packet {:keys [verify-response] :or {verify-response identity}}]
+      (let [result (server/respond {:request-bytes packet :cert-map cert})]
+        (verify-response {:bytes (first (:replies result))})))))
 
 (deftest verified-response
   (let [key (sign/gen-ed25519-kp)]
@@ -88,16 +89,24 @@
 
 (deftest exhausted-retries
   (let [server (local-server (sign/gen-ed25519-kp) 0x8000000c)
-        attempts (atom 0)]
+        attempts (atom 0)
+        now (atom 0)
+        ;; 0.3.0 does not have a retry clock.
+        clock (when-let [ctx (ns-resolve 'roughtime-protocol.client-udp '*retry-context*)]
+                {ctx {:peers (atom {}) :now-ns #(deref now) :sleep-ns #(swap! now + %)}})]
     ;; The transport returns nil on a receive timeout. Run the real retry
     ;; policy against a numeric loopback address without opening a socket.
-    (with-redefs [udp/send-udp-once (fn [_ _ ^long _ms] (swap! attempts inc) nil)]
-      (let [{:keys [ok? error results]} (request/run-single-request server)]
-        (is (false? ok?))
-        (is (nil? results))
-        (is (= 3 @attempts))
-        (is (= "No UDP response received" (ex-message error)))
-        (is (= @attempts (:attempts (ex-data error))))))))
+    (with-bindings (or clock {})
+      (with-redefs [udp/send-udp-once (fn [_ _ ^long ms]
+                                       (swap! attempts inc)
+                                       (swap! now + (* ms 1000000))
+                                       nil)]
+        (let [{:keys [ok? error results]} (request/run-single-request server)]
+          (is (false? ok?))
+          (is (nil? results))
+          (is (= 3 @attempts))
+          (is (= "No UDP response received" (ex-message error)))
+          (is (= @attempts (:attempts (ex-data error)))))))))
 
 (deftest io-failure-preserves-the-cause
   (let [failure (java.net.UnknownHostException. "unresolvable")]

@@ -4,6 +4,7 @@
             [roughtime-client.cli :as cli]
             [roughtime-client.core :as core]
             [roughtime-client.request :as request]
+            [roughtime-protocol.client :as protocol]
             [roughtime-protocol.client-udp :as udp]
             [roughtime-protocol.config :as config]
             [roughtime-protocol.server :as server]
@@ -45,8 +46,8 @@
     (.update md ^bytes packet)
     (take length (.digest md ^bytes fresh))))
 
-(defn- signed-reply [cert packet]
-  {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))})
+(defn- signed-reply [cert packet {:keys [verify-response] :or {verify-response identity}}]
+  (verify-response {:bytes (first (:replies (server/respond {:request-bytes packet :cert-map cert})))}))
 
 (deftest reconstruct-signed-links
   (let [key (sign/gen-ed25519-kp)
@@ -57,7 +58,7 @@
         initial (byte-array (range 32))
         draws (atom 0)]
     (with-redefs [shuffle (fn [_] (throw (AssertionError. "Explicit sequence was shuffled")))
-                  udp/send-udp (fn [_ packet _] (signed-reply cert packet))
+                  udp/send-udp (fn [_ packet opts] (signed-reply cert packet opts))
                   u/gen-nonce (fn [& {:keys [len] :or {len 32}}]
                                 (byte-array len (byte (swap! draws inc))))]
       (let [entries (:chain (chain/run-chained-request servers initial))]
@@ -81,7 +82,7 @@
         servers (mapv #(:server (cli/parse ["--address" % "--public-key" pub
                                             "--version-no" "0x8000000c"]))
                       ["127.0.0.1:2002" "127.0.0.1:2003"])]
-    (with-redefs [udp/send-udp (fn [_ packet _] (signed-reply cert packet))]
+    (with-redefs [udp/send-udp (fn [_ packet opts] (signed-reply cert packet opts))]
       (let [result (chain/run-chained-request servers nil)]
         (is (= :consistent (:status result)))
         (is (= servers (mapv #(get-in % [:exchange :server-map]) (:chain result))))
@@ -162,6 +163,27 @@
     (is (= 3000000001 (get-in result [:delayed-entry :elapsed-ns])))
     (is (= 3000000001 (:elapsed-ns (ex-data (:error result)))))))
 
+(deftest chain-retry-budget
+  (let [[a b] endpoints
+        calls (atom [])
+        verified (atom [])]
+    (with-redefs [protocol/make-request
+                  (fn [server opts]
+                    (swap! calls conj [server (:max-elapsed-ns opts)])
+                    {:server-map server
+                     :resp-bytes {:bytes (byte-array 32)}
+                     :elapsed-ns (if (= server a) 3000000000 3000000001)})
+                  protocol/validate-response
+                  (fn [exchange] (swap! verified conj (:server-map exchange)) :ok)
+                  protocol/process-time (constantly {:midp-micros 10 :radi-micros 1})]
+      (is (:ok? (request/run-single-request a)))
+      (let [result (chain/run-chained-request endpoints nil)]
+        (is (= [[a nil] [a 3000000000] [b 3000000000]] @calls))
+        (is (= [a a b] @verified) "Timing information never replaces verification")
+        (is (= :failed (:status result)))
+        (is (= [3000000000] (mapv :elapsed-ns (:chain result))))
+        (is (= 3000000001 (get-in result [:delayed-entry :elapsed-ns])))))))
+
 (deftest interrupted-chain-retains-earlier-conflicts
   (let [cause (IllegalArgumentException. "invalid packet")
         result (with-redefs [request/run-single-request
@@ -211,10 +233,10 @@
                   u/now-seconds (fn ^long [] @now)
                   u/now-micros (fn ^long [] (* 1000000 @now))]
       (let [cert (server/mint-new-certificate-map (.getPrivate key))
-            send (fn [server packet _]
+            send (fn [server packet opts]
                    (reset! now (+ 1700000000 (offsets (count @calls))))
                    (swap! calls conj (:name server))
-                   (signed-reply cert packet))
+                   (signed-reply cert packet opts))
             {:keys [chain status conflicts]} (with-redefs [udp/send-udp send]
                                                (chain/run-chained-request-default))]
         (is (= 1 @shuffles))

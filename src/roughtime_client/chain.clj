@@ -8,15 +8,18 @@
    [roughtime-client.request  :as    rq]
    [taoensso.truss            :refer [have]]))
 
+;; The entire exchange, including backoff, shares one delay limit.
+(def ^:private max-elapsed-ns 3000000000)
+
 (defn- query [server previous initial-nonce]
-  (if previous
-    (let [packet (have bytes? (get-in previous [:exchange :resp-bytes :bytes]))
-          fresh (u/gen-nonce {:len 32})
-          length (required-nonce-length (:version-no server))
-          nonce (u/sha512-bytes length (u/concat-bytes [packet fresh]))]
-      (assoc (rq/run-single-request server :nonce nonce) :rand fresh))
-    ;; A nil initial nonce asks the protocol to generate a random one.
-    (rq/run-single-request server :nonce initial-nonce)))
+  (let [fresh (when previous (u/gen-nonce {:len 32}))
+        nonce (if previous
+                (let [packet (have bytes? (get-in previous [:exchange :resp-bytes :bytes]))
+                      length (required-nonce-length (:version-no server))]
+                  (u/sha512-bytes length (u/concat-bytes [packet fresh])))
+                initial-nonce)]
+    (cond-> (rq/run-single-request server :nonce nonce :max-elapsed-ns max-elapsed-ns)
+      fresh (assoc :rand fresh))))
 
 (defn- get-intervals
   "Inclusive bounds in Unix microseconds for every verified result."
@@ -26,9 +29,6 @@
                 radi (have integer? (:radi-micros results))]
             [(-' midp radi) (+' midp radi)]))
         chain))
-
-;; Allow the protocol's three one-second UDP attempts per exchange.
-(def ^:private max-elapsed-ns 3000000000)
 
 ;;; check timestamp consistency
 

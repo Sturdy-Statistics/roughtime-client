@@ -130,7 +130,20 @@ size check. For example, switching Cloudflare to Google requires an explicit
 
 The client accepts DNS names and IPv4 addresses. IPv6 literals require
 brackets, for example `"[::1]:2002"`.
-The client only uses UDP, including on retries.
+
+### UDP retries
+
+The client uses UDP only. A timeout never triggers a TCP connection.
+The pinned protocol 0.3.0 allows three attempts with a fixed one-second
+receive timeout. It returns the first reply from the expected address
+to the client for verification.
+
+The sibling protocol checkout on `codex/roughtime-rfc10049` adds
+[RFC 10049 §5 backoff](https://www.rfc-editor.org/rfc/rfc10049.html#section-5).
+It allows up to three attempts per query. The minimum retry interval starts
+at one second and grows by a factor of 1.5 after each subsequent failure,
+up to 24 hours. The client remembers failures for each peer across queries
+in the same process. Only a verified reply resets the interval.
 
 ### Future CLI work
 
@@ -264,11 +277,12 @@ diagnostics use its first UDP address. The original server map is preserved.
 retains the verified prefix and its conflicts, the `:failed-server` map
 and the original exception in `:error`. The client keeps these in memory.
 
-The client accepts up to three seconds per exchange, allowing for the
-three one-second UDP attempts. It measures elapsed time on a monotonic clock
-from request construction through DNS, retries and decoding, before signature
-verification. This is a check when the call returns. A verified late reply
-is available as `:delayed-entry` and the chain stops without using it.
+Each chain exchange has a three-second limit. A monotonic clock measures
+the time from request construction through DNS, all retries and waits,
+and decoding of the final reply. The final signature check is excluded.
+The sibling protocol also uses this limit to decide whether it can retry.
+With either protocol, a verified reply arriving after the limit is available
+as `:delayed-entry` and the chain stops without using it.
 
 Example output showing the first five rows of a successful chain
 

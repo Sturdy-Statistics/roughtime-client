@@ -17,12 +17,17 @@
 
 (defn run-single-request
   "Return verified time, exchange data and elapsed nanoseconds through
-  decoding, or the original transport, decoding or verification exception."
-  [server-map & {:keys [nonce]}]
+  decoding, or the original transport, decoding or verification exception.
+  An optional :max-elapsed-ns limits retries across the whole exchange."
+  [server-map & {:keys [nonce max-elapsed-ns]}]
   (try
-    (let [start (System/nanoTime)
-          exchange (make-request server-map (cond-> {} nonce (assoc :nonce nonce)))
-          elapsed (unchecked-subtract (System/nanoTime) start)]
+    (let [opts (cond-> {}
+                 nonce (assoc :nonce nonce)
+                 max-elapsed-ns (assoc :max-elapsed-ns max-elapsed-ns))
+          start (System/nanoTime)
+          exchange (make-request server-map opts)
+          ;; The pinned 0.3.0 protocol leaves timing and verification to us.
+          elapsed (or (:elapsed-ns exchange) (unchecked-subtract (System/nanoTime) start))]
       (when-not (validate-response exchange)
         (throw (ex-info "Response verification failed" {})))
       {:ok? true
