@@ -1,5 +1,6 @@
 (ns roughtime-client.core-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [roughtime-client.chain :as chain]
             [roughtime-client.core :as core]
             [roughtime-client.interop :as interop]
@@ -19,12 +20,13 @@
    :version-no version
    :msg-size 1024})
 
-(defn- signed-transport [key]
+(defn- signed-transport [key & [respond]]
   ;; Exercise the protocol's real packet construction, signing, decoding
   ;; and verification. Only the trip across the network is replaced.
-  (let [cert (server/mint-new-certificate-map (.getPrivate key))]
+  (let [cert (server/mint-new-certificate-map (.getPrivate key))
+        respond (or respond server/respond)]
     (fn [_ packet {:keys [verify-response] :or {verify-response identity}}]
-      (let [result (server/respond {:request-bytes packet :cert-map cert})]
+      (let [result (respond {:request-bytes packet :cert-map cert})]
         (verify-response {:bytes (first (:replies result))})))))
 
 (deftest verified-response
@@ -42,40 +44,52 @@
             (is (integer? (:midp results)))
             (is (= (- (:local-time results) (:midp results)) (:skew results)))))))))
 
+;; Offer RFC v1 to a peer that only speaks Google and the typed draft.
+;; The pinned 0.3.0 client predates v1 and uses the original draft-05 fixture.
+(def ^:private fallback-offer
+  (if (contains? config/supported-versions-set 1) 1 0x80000005))
+
+(def ^:private fallback-warning
+  (format "Version fallback from 0x%08x to 0x8000000c" fallback-offer))
+
+(defn- legacy-respond [request]
+  (with-redefs [config/supported-versions [0 0x8000000c]
+                config/supported-versions-set #{0 0x8000000c}]
+    (server/respond request)))
+
 (deftest signed-version-fallback
-  ;; Offer an unsupported draft directly to exercise a real signed fallback.
-  ;; The CLI parser only allows supported versions.
   (let [key (sign/gen-ed25519-kp)
-        server (local-server key 0x80000005)
+        server (local-server key fallback-offer)
         out (java.io.StringWriter.)
         err (java.io.StringWriter.)]
-    (with-redefs [udp/send-udp (signed-transport key)]
+    (with-redefs [udp/send-udp (signed-transport key legacy-respond)]
       (let [reply (request/run-single-request server)]
         (is (:ok? reply))
-        (is (= 0x80000005 (get-in reply [:exchange :server-map :version-no])))
+        (is (= fallback-offer (get-in reply [:exchange :server-map :version-no])))
+        (is (= [fallback-offer] (get-in reply [:exchange :request "VER"])))
         (is (= 0x8000000c (get-in reply [:results :response-version])))
         (is (re-find #"0x8000000c" (with-out-str (#'chain/print-chain [reply]))))
         (let [warnings (java.io.StringWriter.)]
           (binding [*err* warnings]
             (with-out-str (chain/print-result! {:status :consistent :chain [reply]})))
-          (is (re-find #"offline.*fallback.*0x80000005.*0x8000000c" (str warnings)))))
+          (is (= (str "offline " fallback-warning) (str/trim (str warnings))))))
       (is (true? (binding [*out* out *err* err] (core/process-request {} server))))
       (is (re-find #":response-version 2147483660" (str out)))
-      (is (re-find #"fallback.*0x80000005.*0x8000000c" (str err))))))
+      (is (= fallback-warning (str/trim (str err)))))))
 
 (deftest probes-require-the-requested-version
   (let [key (sign/gen-ed25519-kp)]
-    (with-redefs [udp/send-udp (signed-transport key)
+    (with-redefs [udp/send-udp (signed-transport key legacy-respond)
                   config/ecosystem {"match" (local-server key 0x8000000c)
-                                    "fallback" (local-server key 0x80000005)
+                                    "fallback" (local-server key fallback-offer)
                                     "bad-key" (local-server (sign/gen-ed25519-kp) 0)}]
       (doseq [[name pass? diagnostic]
-              [["match" true #"PASS match"]
-               ["fallback" false #"FAIL fallback.*0x80000005.*0x8000000c"]
-               ["bad-key" false #"FAIL bad-key.*Invalid delegation signature"]]]
+              [["match" true "PASS match"]
+               ["fallback" false (str "FAIL fallback " fallback-warning)]
+               ["bad-key" false "FAIL bad-key Invalid delegation signature"]]]
         (let [out (java.io.StringWriter.)]
           (is (= pass? (binding [*out* out] (#'interop/probe! name))))
-          (is (re-find diagnostic (str out))))))))
+          (is (str/includes? (str out) diagnostic)))))))
 
 (deftest verification-failure
   ;; Google omits SRV, so the server answers and verification must reject
