@@ -149,9 +149,21 @@
     (rejected [":server-name" "int08h" ":public-key" key] #"public-key.*32 bytes"))
   (testing "A 32-byte value must also decode as an Ed25519 public key"
     (rejected ["-s" "int08h" "-V" "0" "-k" (u/bytes->b64 (byte-array 32))]
-              #"public-key.*Ed25519"))
-  (doseq [name (keys ecosystem)]
-    (is (= (ecosystem name) (selected-server "-s" name)))))
+              #"public-key.*Ed25519")))
+
+(deftest advertised-presets-reach-the-request-boundary
+  (let [names #{"Cloudflare-goog" "int08h" "int08h-goog" "roughtime.se"
+                "SturdyStatistics" "SturdyStatistics-goog" "SturdyStatistics-v1"
+                "TXRyan" "TXRyan-goog" "TXRyan-v1" "TimeNL" "Alastyr" "GNPK"
+                "teax" "Inutile-FR" "Inutile-ES" "Inutile-UK" "Inutile-US"}
+        advertised (set (re-seq #"[\w.-]+" (:out (invoke ["--help"]))))]
+    (is (= names (set (keys ecosystem))))
+    (doseq [name names]
+      (testing name
+        (is (contains? advertised name))
+        (let [{:keys [status calls]} (invoke ["--server-name" name])]
+          (is (zero? status))
+          (is (= [(ecosystem name)] calls)))))))
 
 (deftest message-size-follows-effective-version
   (doseq [[v size] [["0" "1024"] ["0" "2048"] ["0x8000000c" "1012"] ["0x8000000c" "2048"]]]

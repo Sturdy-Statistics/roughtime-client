@@ -207,58 +207,24 @@ nonce echo. Draft 11 replies also reported a one-second radius instead of
 the required minimum of three seconds.
 See the [protocol notes](https://github.com/Sturdy-Statistics/roughtime-protocol#cloudflare-preset).
 
-These five presets are used by the default chain. Run `clj -M:run --help`
-to see the additional Google variants.
+Use `--server-name` (or `-s`) with one of these case-sensitive names.
+Run `clojure -M:run --help` to see the names in the loaded protocol library.
 
-```clojure
-{
- "Cloudflare-goog"
- {:name "Cloudflare-Roughtime"
-  :version "Google-Roughtime"
-  :version-no 0
-  :msg-size 1024
-  :public-key "0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg="
-  :addresses [{:protocol "udp" :address "roughtime.cloudflare.com:2003"}]}
+| Wire version | UDP port | Presets |
+| --- | ---: | --- |
+| RFC v1 (`1`) | 5319 | `Alastyr`, `GNPK`, `SturdyStatistics-v1`, `TXRyan-v1`, `TimeNL` |
+| Typed drafts 14–19 (`0x8000000c`) | 2002 | `Inutile-ES`, `Inutile-FR`, `Inutile-UK`, `Inutile-US`, `SturdyStatistics`, `TXRyan`, `int08h`, `roughtime.se`, `teax` |
+| Google (`0`) | 2002 | `SturdyStatistics-goog`, `TXRyan-goog`, `int08h-goog` |
+| Google (`0`) | 2003 | `Cloudflare-goog` |
 
- "int08h"
- {:name "int08h-Roughtime"
-  :version "IETF-Roughtime"
-  :version-no 0x8000000c
-  :msg-size 1024
-  :public-key "AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE="
-  :addresses [{:protocol "udp" :address "roughtime.int08h.com:2002"}]}
-
- "roughtime.se"
- {:name "roughtime.se"
-  :version "IETF-Roughtime"
-  :version-no 0x8000000c
-  :msg-size 1024
-  :public-key "S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI="
-  :addresses [{:protocol "udp" :address "roughtime.se:2002"}]}
-
- "TXRyan"
- {
-  :name "time.txryan.com"
-  :version "IETF-Roughtime"
-  :version-no 0x8000000c
-  :supported-versions nil
-  :msg-size 1024
-  :public-key-type "ed25519"
-  :public-key "iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA="
-  :addresses [ {:protocol "udp" :address "time.txryan.com:2002"}]}
-
- "SturdyStatistics"
- {
-  :name "Sturdy-Statistics"
-  :version "IETF-Roughtime"
-  :version-no 0x8000000c
-  :supported-versions nil
-  :msg-size 1024
-  :public-key-type "ed25519"
-  :public-key "NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8="
-  :addresses [{:protocol "udp" :address "roughtime.sturdystatistics.com:2002"}]}
-}
+```bash
+clojure -M:run -s SturdyStatistics-v1
+clojure -M:run -s Inutile-FR
 ```
+
+The protocol library [pins each server's public key](https://github.com/Sturdy-Statistics/roughtime-protocol#preset-key-sources).
+`SturdyStatistics-v1` and `TXRyan-v1` reuse the keys of their respective draft
+presets. Each Inutile region has its own key under the same operator.
 
 ## Request Chaining
 
@@ -268,10 +234,11 @@ Run the default chain with
 clj -M:run :chain
 ```
 
-The client shuffles the five default servers once and visits them twice
-in that order. For example, `A B C D E A B C D E` is one chain of ten
-requests. The sixth request depends on the fifth reply. A conflict can
-span both passes even when each pass looks consistent in isolation.
+The default chain uses `int08h`, `Cloudflare-goog`, `SturdyStatistics`,
+`roughtime.se` and `TXRyan`. The client shuffles these five presets once
+and visits them twice in that order. For example, `A B C D E A B C D E`
+is one chain of ten requests. The sixth request depends on the fifth reply.
+A conflict can span both passes even when each pass looks consistent in isolation.
 
 The first request uses a random nonce. Each subsequent request uses
 SHA-512 over the previous verified response packet (including any header)
