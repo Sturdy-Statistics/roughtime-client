@@ -234,11 +234,14 @@ Run the default chain with
 clj -M:run :chain
 ```
 
-The default chain uses `int08h`, `Cloudflare-goog`, `SturdyStatistics`,
-`roughtime.se` and `TXRyan`. The client shuffles these five presets once
-and visits them twice in that order. For example, `A B C D E A B C D E`
-is one chain of ten requests. The sixth request depends on the fifth reply.
-A conflict can span both passes even when each pass looks consistent in isolation.
+The default chain queries five operators using three wire formats.
+It requests RFC v1 from `TimeNL`, `SturdyStatistics-v1` and `TXRyan-v1`,
+the typed draft from `roughtime.se` and Google Roughtime from `Cloudflare-goog`.
+
+The client shuffles these five presets once and visits them twice in that
+order. For example, `A B C D E A B C D E` is one chain of ten requests.
+The sixth request depends on the fifth reply. A conflict can span both
+passes even when each pass looks consistent in isolation.
 
 The first request uses a random nonce. Each subsequent request uses
 SHA-512 over the previous verified response packet (including any header)
@@ -317,11 +320,11 @@ Signed timestamps are consistent with query order.
 
 |                :name |                                  :public-key | :response-version | :lower-limit | :upper-limit | :expires-in |
 |----------------------+----------------------------------------------+-------------------+--------------+--------------+-------------|
-| Cloudflare-Roughtime | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |        0x00000000 |       -0.971 |        1.029 |     19h 43m |
-|     int08h-Roughtime | AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE= |        0x8000000c |           -5 |            5 |           ∞ |
+|      time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |        0x00000001 |           -3 |            3 |     10h 19m |
 |         roughtime.se | S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI= |        0x8000000c |           -1 |            1 |      1mo 4d |
-|    Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |        0x8000000c |          -10 |           10 |      7d 23h |
-|      time.txryan.com | iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA= |        0x8000000c |           -3 |            3 |     10h 43m |
+|    Sturdy-Statistics | NqIjwLopQn6yQChtE21Mb97dAbAPe5UOuTa0tOakgD8= |        0x00000001 |          -10 |           10 |      7d 22h |
+| Cloudflare-Roughtime | 0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg= |        0x00000000 |       -0.811 |        1.189 |      3h 32m |
+|     TimeNL-Roughtime | v2CievhgKsxzlWPwIkYFUXeA51Akhkv5uhJCj1/kbiY= |        0x00000001 |           -3 |            3 |      7h 43m |
 ```
 
 ## Examples

@@ -274,7 +274,7 @@
 (deftest default-chain-repeats-one-shuffle
   (let [key (sign/gen-ed25519-kp)
         pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
-        names ["int08h" "Cloudflare-goog" "SturdyStatistics" "roughtime.se" "TXRyan"]
+        names ["TimeNL" "Cloudflare-goog" "SturdyStatistics-v1" "roughtime.se" "TXRyan-v1"]
         ;; Use the real preset versions and sizes with a disposable signing key.
         servers (into {} (for [[alias server] config/ecosystem]
                            [alias (assoc server :name alias :public-key pub)]))
@@ -297,6 +297,8 @@
         (is (= 1 @shuffles))
         (is (= (concat (reverse names) (reverse names)) @calls))
         (is (= 10 (count chain)))
+        (is (= {1 6, 0x8000000c 2, 0 2}
+               (frequencies (map #(get-in % [:results :response-version]) chain))))
         (is (= :inconsistent status))
         (is (= [[4 5]] (mapv (juxt :earlier-index :later-index) conflicts)))
         (when (= 10 (count chain))

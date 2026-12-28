@@ -134,6 +134,6 @@
 (defn run-chained-request-default
   "Visit the five default servers twice in one shuffled order, as one chain."
   []
-  (let [names ["int08h" "Cloudflare-goog" "SturdyStatistics" "roughtime.se" "TXRyan"]
+  (let [names ["TimeNL" "Cloudflare-goog" "SturdyStatistics-v1" "roughtime.se" "TXRyan-v1"]
         order (shuffle (mapv ecosystem names))]
     (run-chained-request (into order order) nil)))
