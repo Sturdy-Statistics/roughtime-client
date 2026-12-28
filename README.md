@@ -40,10 +40,10 @@ The first command prints a result like this one from the [recorded exchange](#ex
 ```
 
 `:response-version` is the numeric wire version of the verified reply.
-Google is `0` and draft 12 is `2147483660` (`0x8000000c`). A verified
-fallback still succeeds. The client prints the requested and selected
-versions to standard error so the result on standard output stays readable
-as EDN.
+Google is `0`. The example shows the typed format used by drafts 14–19,
+`2147483660` (`0x8000000c`). A verified fallback still succeeds.
+The client prints the requested and selected versions to standard error
+so the result on standard output stays readable as EDN.
 
 A typed reply must select a shared version whenever the request and
 the server's signed version list overlap.
@@ -112,9 +112,14 @@ clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
 You can also override `:public-key` and `:version-no`. Without a preset,
 supply `:address`, `:public-key` and `:version-no` together.
 
-Use the wire version number. Google is `0`. For draft 12, use `0x8000000c`
-or `2147483660`. The CLI rejects `12` and any other wire number outside the
-protocol library's supported list.
+Use `0` for Google or `0x8000000c` (`2147483660`) for the typed format
+used by drafts 14–19. The CLI rejects `12` and any other wire number
+outside the protocol library's supported list.
+
+**Untyped drafts 12 and 13 are unsupported.** They share the same wire
+ID as drafts 14–19. A missing `TYPE` could indicate either an older reply
+or a malformed typed reply. For this ID the client sends `TYPE=0` and
+requires `TYPE=1` in the response.
 
 The final message size must be a multiple of four. The CLI accepts
 1024–2048 bytes for Google and 1012–2048 for IETF drafts. The latter add

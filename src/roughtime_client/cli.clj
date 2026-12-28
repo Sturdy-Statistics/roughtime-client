@@ -59,7 +59,7 @@
      :validate #(contains? ecosystem %)}
 
     :version-no
-    {:desc "wire version in decimal or hex (Google 0, draft 12 0x8000000c)"
+    {:desc "wire version in decimal or hex (Google 0, typed drafts 14–19 0x8000000c)"
      :coerce parse-version
      :alias :V}
 
