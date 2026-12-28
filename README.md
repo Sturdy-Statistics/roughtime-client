@@ -338,7 +338,7 @@ The sibling protocol also uses this limit to decide whether it can retry.
 With either protocol, a verified reply arriving after the limit stops the
 chain with `:failed` (exit 1). The client keeps it in `:delayed-entry`
 and checks it against every earlier reply for contradictions. The CLI
-reports both the delay and any conflicts on standard error. Only accepted
+reports the delay, any fallback notice and any conflicts on standard error. Only accepted
 replies appear in `:chain` and the table.
 
 Each conflict has a positive `:gap-micros` and zero-based `:earlier-index`

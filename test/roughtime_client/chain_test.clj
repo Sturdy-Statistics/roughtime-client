@@ -105,15 +105,22 @@
   (let [server {:addresses [{:protocol "tcp" :address "other:1234"}
                             {:protocol "udp" :address "local:2002"}]
                 :public-key "offline" :version-no 0x8000000b}
+        late {:addresses [{:protocol "udp" :address "late:5319"}]
+              :public-key "offline" :version-no 1}
         first-reply (assoc-in (reply server 20) [:results :response-version] 0x8000000c)
-        result {:status :failed :chain [first-reply (reply (first endpoints) 10)]
-                :conflicts [{:earlier-index 0 :later-index 1 :gap-micros 8}]
-                :failed-server server :error (ex-info "timeout" {})}
+        delayed (assoc-in (reply late 10) [:results :response-version] 0x8000000c)
+        result {:status :failed :chain [first-reply (reply (first endpoints) 15)]
+                :delayed-entry delayed
+                :conflicts [{:earlier-index 0 :later-index 1 :gap-micros 3}
+                            {:earlier-index 0 :later-index 2 :gap-micros 8}]
+                :failed-server late :error (ex-info "Exchange exceeded the three-second limit" {})}
         err (java.io.StringWriter.)]
     (binding [*err* err] (with-out-str (chain/print-result! result)))
     (is (re-find #"local:2002 Version fallback" (str err)))
+    (is (re-find #"late:5319 Version fallback" (str err)))
     (is (re-find #"#1 local:2002 .*#2 A " (str err)))
-    (is (re-find #"Chain failed at local:2002 .*timeout" (str err)))))
+    (is (re-find #"#1 local:2002 .*#3 late:5319 " (str err)))
+    (is (re-find #"Chain failed at late:5319 .*three-second limit" (str err)))))
 
 (deftest returns-outcomes-without-printing
   (doseq [[times status conflicts]

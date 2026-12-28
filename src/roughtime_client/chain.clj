@@ -117,16 +117,17 @@
 (defn print-result! [{:keys [status chain conflicts failed-server error] :as result}]
   (when (= :consistent status)
     (println "Signed timestamps are consistent with query order."))
-  (binding [*out* *err*]
-    (doseq [{:keys [exchange results]} chain
-            :let [server (:server-map exchange)]]
-      (when-let [notice (rq/version-fallback server results)]
-        (println (server-label server) notice)))
-    (when (seq conflicts)
-      (print-conflicts (verified-replies result) conflicts))
-    (when (= :failed status)
-      (println "Chain failed at" (or (server-label failed-server) (str "request #" (inc (count chain))))
-               (str "(" (or (ex-message error) (type error)) ")"))))
+  (let [verified (verified-replies result)]
+    (binding [*out* *err*]
+      (doseq [{:keys [exchange results]} verified
+              :let [server (:server-map exchange)]]
+        (when-let [notice (rq/version-fallback server results)]
+          (println (server-label server) notice)))
+      (when (seq conflicts)
+        (print-conflicts verified conflicts))
+      (when (= :failed status)
+        (println "Chain failed at" (or (server-label failed-server) (str "request #" (inc (count chain))))
+                 (str "(" (or (ex-message error) (type error)) ")")))))
   (when (seq chain)
     (print-chain chain)))
 
