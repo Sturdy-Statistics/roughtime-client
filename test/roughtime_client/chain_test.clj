@@ -144,6 +144,7 @@
         (is (= [a b] @calls))
         (is (= :failed (:status result)))
         (is (= [first-reply] (:chain result)))
+        (is (= [first-reply] (chain/verified-replies result)))
         (is (= b (:failed-server result)))
         (is (identical? cause (:error result)))))))
 
@@ -158,10 +159,63 @@
                  (chain/run-chained-request endpoints nil))]
     (is (= [a b] @calls))
     (is (= :failed (:status result)))
+    (is (empty? (:conflicts result)))
     (is (= [3000000000] (mapv :elapsed-ns (:chain result))))
     (is (= b (:failed-server result)))
     (is (= 3000000001 (get-in result [:delayed-entry :elapsed-ns])))
     (is (= 3000000001 (:elapsed-ns (ex-data (:error result)))))))
+
+(deftest delayed-signed-reply-contradicts-a-nonadjacent-reply
+  ;; With a ten-second radius, B overlaps both A and C. Only A and C conflict.
+  (let [key (sign/gen-ed25519-kp)
+        pub (u/bytes->b64 (sign/public-key->raw-pub32 (.getPublic key)))
+        version (if (contains? config/supported-versions-set 1) 1 0x8000000c)
+        servers (mapv #(hash-map :name % :public-key pub :version-no version)
+                      ["Alpha" "Bravo" "Charlie" "Delta"])
+        calls (atom [])
+        now (atom 1700000000)
+        make-request protocol/make-request]
+    (with-redefs [u/now-seconds (fn ^long [] @now)
+                  u/now-micros (fn ^long [] (* 1000000 @now))]
+      (let [cert (server/mint-new-certificate-map (.getPrivate key))
+            send (fn [{:keys [name]} packet opts]
+                   (swap! calls conj name)
+                   (reset! now (+ 1700000000 ({"Alpha" 30 "Bravo" 15 "Charlie" 0} name)))
+                   (signed-reply cert packet opts))
+            result (with-redefs [udp/send-udp send
+                                 protocol/make-request
+                                 (fn [server opts]
+                                   (assoc (make-request server opts) :elapsed-ns
+                                          (if (= "Charlie" (:name server)) 3000000001 1)))]
+                     (chain/run-chained-request servers nil))
+            out (java.io.StringWriter.)
+            err (java.io.StringWriter.)]
+        (is (= ["Alpha" "Bravo" "Charlie"] @calls))
+        (is (= :failed (:status result)))
+        (is (= (take 2 servers) (map #(get-in % [:exchange :server-map]) (:chain result))))
+        (is (= (servers 2) (:failed-server result)
+               (get-in result [:delayed-entry :exchange :server-map])))
+        (is (= (conj (:chain result) (:delayed-entry result)) (chain/verified-replies result)))
+        (is (= [{:earlier-index 0 :later-index 2 :gap-micros 10000000}] (:conflicts result)))
+        (with-redefs [chain/run-chained-request-default (constantly result)]
+          (is (= 1 (binding [*out* out *err* err] (core/process-chain)))))
+        (is (re-find #"#1 Alpha .*#3 Charlie .*gap 10000000 µs" (str err)))
+        (is (re-find #"Chain failed at Charlie .*three-second limit" (str err)))
+        (is (re-find #"Bravo" (str out)))
+        (is (not (re-find #"Charlie" (str out))))))))
+
+(deftest delayed-reply-retains-prefix-conflicts
+  (let [result (with-redefs [request/run-single-request
+                             (fn [server & _]
+                               (case (:name server)
+                                 "A" (reply server 20)
+                                 "B" (reply server 10)
+                                 "C" (assoc (reply server 8) :elapsed-ns 3000000001)))]
+                 (chain/run-chained-request endpoints nil))]
+    (is (= [{:earlier-index 0 :later-index 1 :gap-micros 8}
+            {:earlier-index 0 :later-index 2 :gap-micros 10}]
+           (:conflicts result))
+        "Keep the earlier contradiction and allow B and C to touch")))
 
 (deftest chain-retry-budget
   (let [[a b] endpoints

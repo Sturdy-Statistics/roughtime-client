@@ -78,16 +78,24 @@
                :expires-in (have string? (:online-key-expires-in results))}))]
     (p/print-table (map row chain (get-intervals chain)))))
 
-(defn- failed-chain [chain server cause]
-  (assoc (validate-chain chain)
-         :status :failed :chain chain :failed-server server :error cause))
-
 ;;; public API
+
+(defn verified-replies
+  "Return the vector indexed by :conflicts. A late reply can prove a
+  contradiction even though it is excluded from the accepted :chain."
+  [{:keys [chain delayed-entry]}]
+  (cond-> chain delayed-entry (conj delayed-entry)))
+
+(defn- failed-chain [chain server cause & [delayed-entry]]
+  (let [result (cond-> {:status :failed :chain chain :failed-server server :error cause}
+                 delayed-entry (assoc :delayed-entry delayed-entry))]
+    (assoc result :conflicts (:conflicts (validate-chain (verified-replies result))))))
 
 (defn run-chained-request
   "Query servers in the supplied order. A nil initial nonce selects a random
-  one. Return :status, :chain and zero-based :conflicts. On failure, stop and
-  retain the accepted prefix, :failed-server and :error."
+  one. Return :status, the accepted :chain and :conflicts with zero-based
+  indexes into (verified-replies result). On failure, stop and retain the
+  prefix, :failed-server, :error and any verified :delayed-entry."
   [servers initial-nonce]
   (if (empty? servers)
     (failed-chain [] nil (ex-info "No servers to query" {}))
@@ -102,11 +110,11 @@
             (> (:elapsed-ns entry) max-elapsed-ns)
             (let [cause (ex-info "Exchange exceeded the three-second limit"
                                  {:elapsed-ns (:elapsed-ns entry) :limit-ns max-elapsed-ns})]
-              (assoc (failed-chain chain server cause) :delayed-entry entry))
+              (failed-chain chain server cause entry))
             :else (recur (next remaining) (conj chain entry))))
         (assoc (validate-chain chain) :chain chain)))))
 
-(defn print-result! [{:keys [status chain conflicts failed-server error]}]
+(defn print-result! [{:keys [status chain conflicts failed-server error] :as result}]
   (when (= :consistent status)
     (println "Signed timestamps are consistent with query order."))
   (binding [*out* *err*]
@@ -115,7 +123,7 @@
       (when-let [notice (rq/version-fallback server results)]
         (println (server-label server) notice)))
     (when (seq conflicts)
-      (print-conflicts chain conflicts))
+      (print-conflicts (verified-replies result) conflicts))
     (when (= :failed status)
       (println "Chain failed at" (or (server-label failed-server) (str "request #" (inc (count chain))))
                (str "(" (or (ex-message error) (type error)) ")"))))

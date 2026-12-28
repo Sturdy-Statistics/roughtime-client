@@ -328,18 +328,24 @@ Pass `nil` to generate the first nonce or supply a byte array of the length
 required by the first server. When a server has no name, the table and
 diagnostics use its first UDP address. The original server map is preserved.
 
-`:chain` holds the accepted replies in order. Each conflict has zero-based
-`:earlier-index` and `:later-index` into that vector and a positive
-`:gap-micros`. The CLI numbers replies from one. On failure the result
-retains the verified prefix and its conflicts, the `:failed-server` map
-and the original exception in `:error`. The client keeps these in memory.
+`:chain` holds the accepted replies in order. On failure the result also
+retains the `:failed-server` map and the original exception in `:error`.
 
 Each chain exchange has a three-second limit. A monotonic clock measures
 the time from request construction through DNS, all retries and waits,
 and decoding of the final reply. The final signature check is excluded.
 The sibling protocol also uses this limit to decide whether it can retry.
-With either protocol, a verified reply arriving after the limit is available
-as `:delayed-entry` and the chain stops without using it.
+With either protocol, a verified reply arriving after the limit stops the
+chain with `:failed` (exit 1). The client keeps it in `:delayed-entry`
+and checks it against every earlier reply for contradictions. The CLI
+reports both the delay and any conflicts on standard error. Only accepted
+replies appear in `:chain` and the table.
+
+Each conflict has a positive `:gap-micros` and zero-based `:earlier-index`
+and `:later-index` into `(chain/verified-replies result)`. This vector
+contains the accepted replies followed by the delayed reply, if present.
+In that case, index `(count (:chain result))` identifies the delayed reply.
+The CLI numbers replies from one.
 
 Example output showing the first five rows of a successful chain
 
