@@ -10,11 +10,10 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-This development branch uses the sibling [roughtime-protocol](https://github.com/Sturdy-Statistics/roughtime-protocol)
-checkout at `../roughtime-protocol` until the next protocol release.
-Use branch `codex/roughtime-p384-verify` (tested at `2bd9e2b`).
-Run the following commands from the client checkout with the Clojure CLI
-(`clj` or `clojure`).
+Run these commands from the client checkout with the Clojure CLI
+(`clj` or `clojure`). The CLI downloads [roughtime-protocol 0.5.0](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.5.0)
+from Clojars. This release supports Ed25519 and [experimental P-384](#experimental-p-384).
+The default chain uses Ed25519.
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -126,8 +125,9 @@ The [signed CLI tests](test/roughtime_client/cli_exchange_test.clj)
 check the printed messages and verified result. The RFC path also covers
 a signed draft fallback and a v1 reply signed with the draft context.
 
-For the optional UDP test, also check out the [server](https://github.com/Sturdy-Statistics/roughtime-server)
-at `../roughtime-server` (tested with `v0.4.0`) and run this from the client checkout.
+For the optional UDP test, check out the [server](https://github.com/Sturdy-Statistics/roughtime-server)
+at `../roughtime-server`. Use the same protocol version in both applications
+and run this from the client checkout.
 
 ```bash
 clojure -X:test:loopback
