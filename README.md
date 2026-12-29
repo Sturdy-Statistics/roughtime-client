@@ -268,7 +268,7 @@ Run `clojure -M:run --help` to see the names in the loaded protocol library.
 
 | Wire version | UDP port | Presets |
 | --- | ---: | --- |
-| RFC v1 (`1`) | 5319 | `Alastyr`, `GNPK`, `SturdyStatistics-v1`, `TXRyan-v1`, `TimeNL` |
+| RFC v1 (`1`) | 5319 | `Alastyr`, `GNPK`, `Inutile-US-v1`, `SturdyStatistics-v1`, `TXRyan-v1`, `TimeNL`, `roughtime.se-v1`, `teax-v1` |
 | [Experimental P-384](#experimental-p-384) (`0x80000384`) | 5319 | `SturdyStatistics-p384` |
 | Typed drafts 14–19 (`0x8000000c`) | 2002 | `Inutile-ES`, `Inutile-FR`, `Inutile-UK`, `Inutile-US`, `SturdyStatistics`, `TXRyan`, `int08h`, `roughtime.se`, `teax` |
 | Google (`0`) | 2002 | `SturdyStatistics-goog`, `TXRyan-goog`, `int08h-goog` |
@@ -280,8 +280,8 @@ clojure -M:run -s Inutile-FR
 ```
 
 The protocol library [pins each server's public key](https://github.com/Sturdy-Statistics/roughtime-protocol#preset-key-sources).
-`SturdyStatistics-v1` and `TXRyan-v1` reuse the keys of their respective draft
-presets. Each Inutile region has its own key under the same operator.
+The `-v1` presets reuse the keys of their respective draft presets.
+Each Inutile region has its own key under the same operator.
 
 ## Request Chaining
 

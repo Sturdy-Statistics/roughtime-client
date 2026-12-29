@@ -175,10 +175,10 @@
               #"public-key.*Ed25519")))
 
 (deftest advertised-presets-reach-the-request-boundary
-  (let [names #{"Cloudflare-goog" "int08h" "int08h-goog" "roughtime.se"
+  (let [names #{"Cloudflare-goog" "int08h" "int08h-goog" "roughtime.se" "roughtime.se-v1"
                 "SturdyStatistics" "SturdyStatistics-goog" "SturdyStatistics-v1" "SturdyStatistics-p384"
                 "TXRyan" "TXRyan-goog" "TXRyan-v1" "TimeNL" "Alastyr" "GNPK"
-                "teax" "Inutile-FR" "Inutile-ES" "Inutile-UK" "Inutile-US"}
+                "teax" "teax-v1" "Inutile-FR" "Inutile-ES" "Inutile-UK" "Inutile-US" "Inutile-US-v1"}
         advertised (set (re-seq #"[\w.-]+" (:out (invoke ["--help"]))))]
     (is (= names (set (keys ecosystem))))
     (doseq [name names]
