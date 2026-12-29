@@ -12,7 +12,7 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 This development branch uses the sibling [roughtime-protocol](https://github.com/Sturdy-Statistics/roughtime-protocol)
 checkout at `../roughtime-protocol` until the next protocol release.
-Use branch `codex/roughtime-p384-verify` (tested at `d240eb1`).
+Use branch `codex/roughtime-p384-verify` (tested at `2bd9e2b`).
 Run the following commands from the client checkout with the Clojure CLI
 (`clj` or `clojure`).
 
@@ -95,7 +95,14 @@ If verification still fails after retries, the CLI prints no result and exits wi
 
 ## Experimental P-384
 
-To query a [Roughenough P-384](https://github.com/int08h/roughenough/blob/aa28f53a3ce0df7f975a1d612d991ea480a35abd/doc/P384-SPEC-DELTA.md)
+Query the dedicated Sturdy Statistics server at `roughtime384.sturdystatistics.com:5319`
+with its pinned P-384 key.
+
+```bash
+clj -M:run :server-name SturdyStatistics-p384
+```
+
+For another [Roughenough P-384](https://github.com/int08h/roughenough/blob/aa28f53a3ce0df7f975a1d612d991ea480a35abd/doc/P384-SPEC-DELTA.md)
 server, set `P384_KEY` to its trusted Base64 public key. The 52 decoded
 bytes include a 49-byte compressed point followed by three zero bytes.
 Use the server's actual UDP address in place of this loopback example.
@@ -105,11 +112,12 @@ clojure -M:run --address 127.0.0.1:5319 --public-key "$P384_KEY" \
   --version-no 0x80000384 --print-request --print-response
 ```
 
-This offers only `0x80000384` and requires a verified `:response-version`
-of `2147484548`. An Ed25519 reply fails verification. The CLI selects
-the key type from the explicit wire version. In a Clojure server map,
-also specify `:public-key-type "ecdsa-p384"`. All built-in presets and
-the default chain still use Ed25519.
+Both commands offer only `0x80000384` and require a verified `:response-version`
+of `2147484548`. An Ed25519 reply fails verification. A preset keeps its
+key type even when you override the address. For manual queries the CLI
+selects the key type from the explicit wire version. In a Clojure server
+map, also specify `:public-key-type "ecdsa-p384"`. The default chain still
+uses five Ed25519 servers.
 
 ## Tests and public probes
 
@@ -130,11 +138,11 @@ the sibling server with a disposable key on OS-assigned ports. It checks
 both versions over `127.0.0.1` and `[::1]`, then shuts down the listeners.
 It requires IPv4 and IPv6 loopback and uses no stored credentials or public servers.
 
-Run `clojure -M:interop` to query the public servers explicitly. The command
-tries each named preset, including the Google variants, and prints a result
-for each one. A probe passes only when the reply verifies and matches
-the preset's requested version. A fallback counts as a failure. The
-command exits with status 1 if any probe fails.
+Run `clojure -M:interop` to query the public servers explicitly. It prints
+one result per preset, including the Google variants and experimental P-384.
+A probe passes only when the reply verifies and matches the preset's requested
+version. A fallback counts as a failure. The command exits with status 1 if
+any probe fails.
 
 ### P-384 loopback with Roughenough
 
@@ -261,6 +269,7 @@ Run `clojure -M:run --help` to see the names in the loaded protocol library.
 | Wire version | UDP port | Presets |
 | --- | ---: | --- |
 | RFC v1 (`1`) | 5319 | `Alastyr`, `GNPK`, `SturdyStatistics-v1`, `TXRyan-v1`, `TimeNL` |
+| [Experimental P-384](#experimental-p-384) (`0x80000384`) | 5319 | `SturdyStatistics-p384` |
 | Typed drafts 14–19 (`0x8000000c`) | 2002 | `Inutile-ES`, `Inutile-FR`, `Inutile-UK`, `Inutile-US`, `SturdyStatistics`, `TXRyan`, `int08h`, `roughtime.se`, `teax` |
 | Google (`0`) | 2002 | `SturdyStatistics-goog`, `TXRyan-goog`, `int08h-goog` |
 | Google (`0`) | 2003 | `Cloudflare-goog` |

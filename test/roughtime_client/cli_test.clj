@@ -160,9 +160,12 @@
       (rejected ["-a" address "-V" "0x80000384" "-k" bad] #"public-key.*52 bytes"))
     (rejected ["-a" address "-V" "1" "-k" p384-test-key] #"public-key.*32 bytes")
     (rejected ["-s" "int08h" "-V" "0x80000384" "-k" p384-test-key] #"requires an ecdsa-p384")
-    (with-redefs [ecosystem {"p384-test" peer}]
-      (is (= peer (selected-server "-s" "p384-test")))
-      (rejected ["-s" "p384-test" "-V" "1" "-k" public-key] #"requires an ed25519"))))
+    (testing "A named P-384 query keeps its signing scheme across overrides"
+      (let [preset (ecosystem "SturdyStatistics-p384")]
+        (is (= preset (selected-server ":server-name" "SturdyStatistics-p384")))
+        (is (= (assoc preset :addresses (:addresses peer))
+               (selected-server "-s" "SturdyStatistics-p384" "-a" address))))
+      (rejected ["-s" "SturdyStatistics-p384" "-V" "1" "-k" public-key] #"requires an ed25519"))))
 
 (deftest raw-public-keys
   (doseq [key ["not base64!" "" "AA==" (u/bytes->b64 (byte-array 31)) (u/bytes->b64 (byte-array 33))]]
@@ -173,7 +176,7 @@
 
 (deftest advertised-presets-reach-the-request-boundary
   (let [names #{"Cloudflare-goog" "int08h" "int08h-goog" "roughtime.se"
-                "SturdyStatistics" "SturdyStatistics-goog" "SturdyStatistics-v1"
+                "SturdyStatistics" "SturdyStatistics-goog" "SturdyStatistics-v1" "SturdyStatistics-p384"
                 "TXRyan" "TXRyan-goog" "TXRyan-v1" "TimeNL" "Alastyr" "GNPK"
                 "teax" "Inutile-FR" "Inutile-ES" "Inutile-UK" "Inutile-US"}
         advertised (set (re-seq #"[\w.-]+" (:out (invoke ["--help"]))))]
