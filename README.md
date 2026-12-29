@@ -136,6 +136,34 @@ for each one. A probe passes only when the reply verifies and matches
 the preset's requested version. A fallback counts as a failure. The
 command exits with status 1 if any probe fails.
 
+### P-384 loopback with Roughenough
+
+The [optional Rust interoperability test](roughenough/roughtime_client/roughenough_test.clj)
+runs separately from the offline suite and the Ed25519 tests. From the client
+checkout, build the [tested revision](https://github.com/int08h/roughenough/tree/aa28f53a3ce0df7f975a1d612d991ea480a35abd)
+in a fresh directory with Rust 1.94.1 and Cargo.
+
+```bash
+git clone https://github.com/int08h/roughenough.git ../roughenough
+git -C ../roughenough checkout --detach aa28f53a3ce0df7f975a1d612d991ea480a35abd
+(cd ../roughenough && cargo build --locked -p roughenough-server --bin roughenough_server)
+
+ROUGHENOUGH_SERVER="$PWD/../roughenough/target/debug/roughenough_server" \
+  clojure -X:test:roughenough
+```
+
+The test starts one worker on `127.0.0.1` with Roughenough's public zero
+seed in memory and stops it afterward. This identity is for local tests only.
+The CLI verifies a signed reply and times out with a different valid pin
+because Roughenough drops mismatched `SRV` requests. The test also checks
+that the client rejects a genuine reply under that other pin.
+
+The CLI default sends 1,036 bytes including framing. The test also sends
+the 1,024-byte minimum. This revision of Roughenough accepts up to
+[1,472 bytes](https://github.com/int08h/roughenough/blob/aa28f53a3ce0df7f975a1d612d991ea480a35abd/crates/roughenough-protocol/src/request.rs#L15-L23)
+including the 12-byte header, so keep `--msg-size` between 1012 and 1460
+when querying it.
+
 ## CLI options
 
 Run `clj -M:run --help` for usage and the available presets. The CLI accepts

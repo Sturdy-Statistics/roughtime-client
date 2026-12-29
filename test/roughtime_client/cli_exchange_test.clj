@@ -18,7 +18,7 @@
 ;; The zero seed is public test material. Use this pin only on loopback.
 (def p384-test-key "A4EECj5MR6catlE1LdOSMpbZ6P4P8E5VEiiLZxOfny5GvXbaVnguGRUGrGczlEsmaQAAAA==")
 
-(defn- invoke [address public-key offered]
+(defn invoke [address public-key offered]
   (let [out (java.io.StringWriter.)
         err (java.io.StringWriter.)
         status (binding [*out* out *err* err]

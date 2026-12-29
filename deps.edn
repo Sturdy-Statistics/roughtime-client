@@ -11,6 +11,10 @@
             :extra-deps {com.sturdystats/roughtime-server {:local/root "../roughtime-server"}}
             :exec-args {:dirs ["integration"]}}
 
+           :roughenough
+           {:extra-paths ["roughenough"]
+            :exec-args {:dirs ["roughenough"]}}
+
            :interop
            {:extra-paths ["dev"]
             :main-opts ["-m" "roughtime-client.interop"]}
