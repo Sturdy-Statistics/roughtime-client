@@ -1,6 +1,7 @@
 (ns roughtime-client.cli-test
   (:require [clojure.test :refer [deftest is testing]]
             [roughtime-client.core :as core]
+            [roughtime-client.cli-exchange-test :refer [p384-test-key]]
             [roughtime-client.request :as request]
             [roughtime-protocol.config :refer [ecosystem supported-versions]]
             [roughtime-protocol.util :as u]))
@@ -143,6 +144,25 @@
       (is (= 1 (:version-no server)))
       (is (= (:public-key (ecosystem "SturdyStatistics")) (:public-key server)))
       (is (= [{:protocol "udp" :address "[::1]:5319"}] (:addresses server))))))
+
+(deftest experimental-p384
+  (let [address "127.0.0.1:5319"
+        peer {:public-key-type "ecdsa-p384" :public-key p384-test-key
+              :version-no 0x80000384 :msg-size 1024
+              :addresses [{:protocol "udp" :address address}]}]
+    (is (re-find #"P-384.*0x80000384" (:out (invoke ["--help"]))))
+    (doseq [version ["0x80000384" "2147484548"]]
+      (is (= peer (selected-server "--address" address "--version-no" version
+                                   (str "--public-key=" p384-test-key)))))
+    (is (= (assoc peer :msg-size 1012)
+           (selected-server "-a" address "-V" "0x80000384" "-k" p384-test-key "-n" "1012")))
+    (doseq [bad [public-key (u/bytes->b64 (byte-array 52))]]
+      (rejected ["-a" address "-V" "0x80000384" "-k" bad] #"public-key.*52 bytes"))
+    (rejected ["-a" address "-V" "1" "-k" p384-test-key] #"public-key.*32 bytes")
+    (rejected ["-s" "int08h" "-V" "0x80000384" "-k" p384-test-key] #"requires an ecdsa-p384")
+    (with-redefs [ecosystem {"p384-test" peer}]
+      (is (= peer (selected-server "-s" "p384-test")))
+      (rejected ["-s" "p384-test" "-V" "1" "-k" public-key] #"requires an ed25519"))))
 
 (deftest raw-public-keys
   (doseq [key ["not base64!" "" "AA==" (u/bytes->b64 (byte-array 31)) (u/bytes->b64 (byte-array 33))]]

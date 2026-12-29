@@ -3,6 +3,7 @@
    [clojure.string :as string]
    [roughtime-protocol.client :as client]
    [roughtime-protocol.client-udp :as udp]
+   [roughtime-protocol.compat :as compat]
    [roughtime-protocol.config :as config :refer [ecosystem]]
    [babashka.cli :as cli]))
 
@@ -64,7 +65,7 @@
      :alias :V}
 
     :public-key
-    {:desc "server Ed25519 public key (32 bytes encoded in Base64)"
+    {:desc "Base64 public key (Ed25519 32 bytes, experimental P-384 52 bytes)"
      :coerce :string
      :alias :k}
 
@@ -94,6 +95,7 @@
        "UDP only. Use the server's advertised port and public key.\n"
        "  RFC 10049 v1     --address HOST:5319 --public-key KEY --version-no 1\n"
        "  Drafts 14–19     --address HOST:2002 --public-key KEY --version-no 0x8000000c\n"
+       "  P-384 (experimental, no fallback)  --address HOST:5319 --public-key KEY --version-no 0x80000384\n"
        "Check :response-version for the verified version. Fallbacks warn on stderr.\n\n"
        (cli/format-opts (assoc spec :order [:server-name :address :protocol :public-key
                                             :version-no :msg-size :print-request
@@ -102,11 +104,11 @@
 (defn- have-triple? [opts]
   (every? #(some? (get opts %)) [:version-no :public-key :address]))
 
-(defn- check-request [{:keys [version-no public-key msg-size]}]
-  (when-not (contains? config/supported-versions-set version-no)
+(defn- check-request [{:keys [version-no msg-size] :as server}]
+  (when-not (compat/client-version? version-no)
     (throw (ex-info (str "Unsupported --version-no " version-no ". Use a supported wire version.")
                     {:version-no version-no})))
-  (client/parse-server-key public-key)
+  (client/parse-request-key server)
   ;; Google has no packet header. Use the default server ceiling for CLI requests.
   (let [minimum (if (zero? version-no) 1024 config/min-msg-size)]
     (when-not (and (integer? msg-size) (<= minimum msg-size 2048) (zero? (mod msg-size 4)))
@@ -119,7 +121,11 @@
         endpoint (first (filter #(= "udp" (:protocol %)) (:addresses preset)))
         address (get opts :address (:address endpoint))
         protocol (get opts :protocol "udp")
-        server (merge {:msg-size 1024} preset
+        ;; Only manual queries select a key type by version. Presets keep theirs.
+        server (merge {:msg-size 1024}
+                      (if (and (nil? preset) (= compat/p384-version (:version-no opts)))
+                        {:public-key-type "ecdsa-p384"}
+                        preset)
                       (select-keys opts [:version-no :public-key :msg-size]))]
     (when-not (.equalsIgnoreCase "udp" protocol)
       (throw (ex-info (str "Unsupported transport '" protocol "'. This client supports UDP only.")

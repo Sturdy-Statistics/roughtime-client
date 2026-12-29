@@ -6,12 +6,17 @@
             [roughtime-client.interop :as interop]
             [roughtime-protocol.client-udp :as udp]
             [roughtime-protocol.config :as config]
+            [roughtime-protocol.request :as request]
             [roughtime-protocol.server :as server]
             [roughtime-protocol.sig :as sig]
             [roughtime-protocol.sign :as sign]))
 
 (def ^:private draft 0x8000000c)
-(def ^:private wire-text {1 "1" draft "0x8000000c"})
+(def ^:private wire-text {1 "1" draft "0x8000000c" 0x80000384 "0x80000384"})
+
+;; Roughenough aa28f53a, crates/roughenough-integration/src/main.rs.
+;; The zero seed is public test material. Use this pin only on loopback.
+(def p384-test-key "A4EECj5MR6catlE1LdOSMpbZ6P4P8E5VEiiLZxOfny5GvXbaVnguGRUGrGczlEsmaQAAAA==")
 
 (defn- invoke [address public-key offered]
   (let [out (java.io.StringWriter.)
@@ -64,6 +69,16 @@
     (with-redefs [udp/send-udp-once send]
       (check-exchange "127.0.0.1:2002" public-key draft draft)
       (check-exchange "127.0.0.1:5319" public-key 1 1))))
+
+(deftest no-v1-fallback-for-p384
+  (let [[_ send] (identity-and-responder)
+        reply (:reply (send nil (request/make-request {:ver [1]}) 1000 nil))]
+    (with-redefs [udp/send-udp (fn [_ _ {:keys [verify-response]}] (verify-response reply))]
+      (let [{:keys [status out err]} (invoke "127.0.0.1:5319" p384-test-key 0x80000384)]
+        (is (= 1 status))
+        (is (empty? out))
+        (is (str/includes? err "must match the P-384"))
+        (is (not (str/includes? err "Version fallback")))))))
 
 (defn- draft-only [send]
   ;; Restrict only the responder, leaving client verification untouched.

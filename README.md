@@ -10,10 +10,11 @@ While this may be used as a CLI client, its primary purpose is to demonstrate ho
 
 ## Quick start
 
-Run these commands from the client checkout with the Clojure CLI
-(`clj` or `clojure`). On first use, the CLI downloads
-[roughtime-protocol 0.4.1](https://clojars.org/com.sturdystats/roughtime-protocol/versions/0.4.1)
-from Clojars. The client runs from this checkout alone.
+This development branch uses the sibling [roughtime-protocol](https://github.com/Sturdy-Statistics/roughtime-protocol)
+checkout at `../roughtime-protocol` until the next protocol release.
+Use branch `codex/roughtime-p384-verify` (tested at `d240eb1`).
+Run the following commands from the client checkout with the Clojure CLI
+(`clj` or `clojure`).
 
 ```bash
 # Query a named server from the built-in ecosystem:
@@ -92,6 +93,24 @@ For an exact v1 check, require `:response-version` to equal `1`.
 Without the two print flags, standard output contains just the result as EDN.
 If verification still fails after retries, the CLI prints no result and exits with status 1.
 
+## Experimental P-384
+
+To query a [Roughenough P-384](https://github.com/int08h/roughenough/blob/aa28f53a3ce0df7f975a1d612d991ea480a35abd/doc/P384-SPEC-DELTA.md)
+server, set `P384_KEY` to its trusted Base64 public key. The 52 decoded
+bytes include a 49-byte compressed point followed by three zero bytes.
+Use the server's actual UDP address in place of this loopback example.
+
+```bash
+clojure -M:run --address 127.0.0.1:5319 --public-key "$P384_KEY" \
+  --version-no 0x80000384 --print-request --print-response
+```
+
+This offers only `0x80000384` and requires a verified `:response-version`
+of `2147484548`. An Ed25519 reply fails verification. The CLI selects
+the key type from the explicit wire version. In a Clojure server map,
+also specify `:public-key-type "ecdsa-p384"`. All built-in presets and
+the default chain still use Ed25519.
+
 ## Tests and public probes
 
 Run `clojure -X:test` for the offline suite once dependencies are cached.
@@ -138,7 +157,7 @@ The defaults are
 | `:server-name`    | `:s`  | string  | —       | Name from the built-in ecosystem (see below).                     |
 | `:address`        | `:a`  | string  | —       | `host:port` or `[IPv6]:port` with a port from 1 to 65535. |
 | `:protocol`       | `:p`  | string  | `udp`   | UDP only, case-insensitive. |
-| `:public-key`     | `:k`  | base64  | —       | Server’s 32-byte Ed25519 public key encoded in Base64. |
+| `:public-key`     | `:k`  | base64  | —       | Server's 32-byte Ed25519 or 52-byte experimental P-384 public key. |
 | `:version-no`     | `:V`  | string  | —       | One wire version in decimal or hexadecimal, e.g. `1` for RFC v1. |
 | `:msg-size`       | `:n`  | long    | `1024`  | Padded message size in bytes, excluding the IETF header. |
 | `:print-request`  | —     | boolean | `false` | Pretty print the serialized request map/frame.                    |
@@ -158,8 +177,9 @@ the SturdyStatistics preset, override just the destination.
 clj -M:run :server-name SturdyStatistics :address "127.0.0.1:2002"
 ```
 
-You can also override `:public-key` and `:version-no`. Without a preset,
-supply `:address`, `:public-key` and `:version-no` together.
+You can also override `:public-key` and `:version-no` within the preset's
+key type. To change key types, omit the preset and supply `:address`,
+`:public-key` and `:version-no` together.
 
 Use `0` for Google, `1` for RFC v1 and `0x8000000c` (`2147483660`) for the
 typed format used by drafts 14–19. Draft 01 uses `0x80000001`. The CLI rejects
